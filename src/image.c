@@ -1,0 +1,94 @@
+/* SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 hp5400scan contributors
+ */
+#include "image.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
+
+#include "log.h"
+
+int image_convert_ppm(const char *in_path, const char *out_path,
+                      image_mode_t mode)
+{
+    FILE *f;
+    char magic[3] = {0};
+    int width, height, maxval;
+    unsigned char *rgb;
+    size_t bytes;
+
+    f = fopen(in_path, "rb");
+    if (!f) {
+        LOG_ERROR("cannot open %s", in_path);
+        return -1;
+    }
+
+    if (fscanf(f, "%2s", magic) != 1 || strcmp(magic, "P6") != 0) {
+        LOG_ERROR("%s is not a P6 PPM", in_path);
+        fclose(f);
+        return -1;
+    }
+    if (fscanf(f, "%d %d %d", &width, &height, &maxval) != 3 ||
+        width <= 0 || height <= 0 || maxval != 255) {
+        LOG_ERROR("unsupported PPM header in %s", in_path);
+        fclose(f);
+        return -1;
+    }
+    /* Exactly one whitespace byte follows maxval in a P6 file. */
+    (void)fgetc(f);
+
+    bytes = (size_t)width * (size_t)height * 3u;
+    rgb = malloc(bytes);
+    if (!rgb) {
+        LOG_ERROR("out of memory for %dx%d image", width, height);
+        fclose(f);
+        return -1;
+    }
+    if (fread(rgb, 1, bytes, f) != bytes) {
+        LOG_ERROR("short read from %s", in_path);
+        free(rgb);
+        fclose(f);
+        return -1;
+    }
+    fclose(f);
+
+    if (mode == IMAGE_MODE_COLOR) {
+        if (!stbi_write_png(out_path, width, height, 3, rgb, width * 3)) {
+            LOG_ERROR("stbi_write_png failed: %s", out_path);
+            free(rgb);
+            return -1;
+        }
+    } else {
+        unsigned char *gray = malloc((size_t)width * (size_t)height);
+        if (!gray) {
+            LOG_ERROR("out of memory for grayscale conversion");
+            free(rgb);
+            return -1;
+        }
+        for (int i = 0; i < width * height; ++i) {
+            unsigned int r = rgb[3 * i + 0];
+            unsigned int g = rgb[3 * i + 1];
+            unsigned int b = rgb[3 * i + 2];
+            unsigned int y = (299u * r + 587u * g + 114u * b) / 1000u;
+            if (mode == IMAGE_MODE_LINEART) {
+                y = (y < 128u) ? 0u : 255u;
+            }
+            gray[i] = (unsigned char)y;
+        }
+        if (!stbi_write_png(out_path, width, height, 1, gray, width)) {
+            LOG_ERROR("stbi_write_png failed: %s", out_path);
+            free(gray);
+            free(rgb);
+            return -1;
+        }
+        free(gray);
+    }
+
+    free(rgb);
+    LOG_INFO("wrote %s (%dx%d, mode=%d)", out_path, width, height, (int)mode);
+    return 0;
+}

@@ -69,6 +69,7 @@
 #include <string.h>
 
 
+#include "cancel.h"		/* PORT: Ctrl+C handling */
 #include "hp5400.h"
 #include "hp5400_xfer.h"
 #include "hp5400_internal.h"
@@ -834,6 +835,7 @@ DoScan (int iHandle, struct ScanRequest *req, const char *filename, int code,
 /*  int bpp, planes; */
   int i, k;
   int lineBytes;
+  int canceled = 0;
 
   (void) code; /*to avoid compilation warning*/
 
@@ -873,13 +875,24 @@ DoScan (int iHandle, struct ScanRequest *req, const char *filename, int code,
 	}
 
       fwrite (buffer, lineBytes, 1, file);
+
+      if (cancel_requested ())
+	{
+	  canceled = 1;
+	  break;
+	}
     }
   free (buffer);
 
   FinishScan (&HWParams);
 
+  if (canceled)
+    {
+      SetLamp (&HWParams, 0);
+    }
+
   fclose (file);
-  return 0;
+  return canceled ? -1 : 0;
 }
 #endif
 

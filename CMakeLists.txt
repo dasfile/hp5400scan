@@ -20,6 +20,8 @@ endif()
 add_executable(hp5400scan
   src/main.c
   src/log.c
+  src/cancel.c
+  src/image.c
   src/usb_win32.c
   src/sane_usb_shim.c
   src/hp5400/hp5400_internal.c
@@ -31,6 +33,7 @@ target_include_directories(hp5400scan PRIVATE
   src
   src/hp5400
   src/include
+  third_party/stb
   "${LIBUSB_INCLUDE}"
 )
 
