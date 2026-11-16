@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # hp5400scan
 
 User-space утилита для сканера **HP ScanJet 5400C Series** на Windows 10 x64.
@@ -6,6 +6,26 @@ User-space утилита для сканера **HP ScanJet 5400C Series** на
 Проект общается со сканером напрямую через **WinUSB + libusb-1.0**, используя
 протокол, портированный из открытого бэкенда `hp5400` проекта SANE.
 Собственный kernel-mode драйвер не требуется.
+
+Это **не универсальный TWAIN-драйвер**: это Windows-порт SANE-бэкенда
+`hp5400` плюс собственные CLI, GUI и GIMP-плагин.
+
+## Быстрый старт
+
+1. Скачать Release zip и распаковать.
+2. Привязать сканер к **WinUSB** через Zadig — см. [docs/install.md](docs/install.md).
+3. Проверить:
+   ```powershell
+   .\hp5400scan.exe --smoke
+   ```
+4. Запустить GUI:
+   ```powershell
+   .\hp5400gui.exe
+   ```
+
+![GUI](docs/images/gui.png)
+
+Подробная установка: [docs/install.md](docs/install.md).
 
 ## Статус
 
@@ -44,6 +64,13 @@ cmake -S . -B build -G "MinGW Makefiles" `
 cmake --build build -j
 ```
 
+Release zip:
+
+```powershell
+.\tools\package_release.ps1 -Version 0.1.0
+# dist\hp5400scan-v0.1.0-win64.zip
+```
+
 ## Запуск
 
 CLI:
@@ -75,9 +102,9 @@ GIMP 2.10 Python-Fu:
 
 ## Лицензия
 
-Проект распространяется под **GNU GPL v2** (`GPL-2.0-only`).
-Полный текст — в [COPYING](COPYING).
+Проект распространяется под **GPL-2.0-or-later** (GNU GPL v2 или новее).
+Полный текст — в [LICENSE](LICENSE) и [COPYING](COPYING).
 
 Файлы, портированные из SANE `hp5400`, сохраняют оригинальные
 copyright-заголовки и лицензию GPL-2.0-or-later с SANE linking exception.
-Подробности — в [PLAN.md](PLAN.md), раздел 6.
+См. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only
+/* SPDX-License-Identifier: GPL-2.0-or-later
  * Compatibility shim: SANE hp5400 uses htons/htonl from netinet/in.h.
  * On Windows these live in winsock2.h.
  */

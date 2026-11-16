@@ -1,10 +1,10 @@
 # PLAN.md — hp5400scan: user-space сканер HP ScanJet 5400c / 5470c для Windows 10 x64
 
-> **Лицензия проекта:** GPL-2.0-only (GPLv2).
-> **Статус:** Phase 0–4 (цвет/150–600 dpi) готовы; WinAPI GUI и GIMP Python-Fu реализованы.
-> **Дата обновления:** 2026-11-16.
-> **Текущая точка:** Phase 5C (опционально) / добивка Phase 4.
-> **Следующее действие:** проверить GUI cancel, error handling; TWAIN DS — только если нужен NAPS2.
+> **Лицензия проекта:** GPL-2.0-or-later (GPLv2+).
+> **Статус:** v0.1.0: публикационный пакет, лицензия, install docs; GUI/GIMP готовы.
+> **Дата обновления:** 2026-11-17.
+> **Текущая точка:** Публикация v0.1.0.
+> **Следующее действие:** проверить Release zip и GitHub Actions; добавить реальные скриншоты Zadig/GIMP.
 
 ---
 
@@ -16,7 +16,7 @@
 
 - В начале каждого нового исходного файла — SPDX-заголовок:
   ```c
-  /* SPDX-License-Identifier: GPL-2.0-only
+  /* SPDX-License-Identifier: GPL-2.0-or-later
    * Copyright (C) 2026 <author>
    */
   ```
@@ -41,7 +41,7 @@ Phase 4 — качество и валидация      [~] цвет и 150–60
 Phase 5 — GUI/GIMP/TWAIN            [~] GUI + GIMP готовы
 ```
 
-**Следующая конкретная задача:** `5A.2` — добить GUI (cancel/логи/ошибки) или `5C.1` TWAIN DS.
+**Следующая конкретная задача:** публикация `v0.1.0` — проверить Release zip, workflows и скриншоты.
 
 ---
 
@@ -263,7 +263,7 @@ hpscanjet/
 ├── README.md
 ├── COPYING                      # полный текст GPLv2
 ├── LICENSES/
-│   └── GPL-2.0-only.txt         # копия для REUSE-совместимости
+│   └── GPL-2.0-or-later.txt         # копия для REUSE-совместимости
 ├── CMakeLists.txt
 ├── cmake/
 │   └── FindLibusbWin32.cmake    # или прямое указание путей
@@ -324,16 +324,18 @@ hpscanjet/
 
 ### 6.1 Основная лицензия
 
-Проект распространяется под **GPL-2.0-only (GPLv2)**.
+**GPL-2.0-or-later** (GNU GPL v2 или новее).
 
-- `COPYING` — полный текст GNU GPL v2.
+- `LICENSE` и `COPYING` — полный текст GNU GPL v2.
+- `LICENSES/GPL-2.0-or-later.txt` — копия для REUSE-совместимости.
 - В каждом новом `.c` / `.h` / `.cmake` / `.ps1` — SPDX-заголовок:
   ```c
-  /* SPDX-License-Identifier: GPL-2.0-only
+  /* SPDX-License-Identifier: GPL-2.0-or-later
    * Copyright (C) 2026 <author>
    */
   ```
-- В `README.md` — раздел «License» со ссылкой на `COPYING` и указанием GPLv2.
+- В `README.md` — раздел «License» со ссылкой на `LICENSE`/`COPYING` и указанием GPL-2.0-or-later.
+- `THIRD_PARTY_NOTICES.md` — SANE, libusb, stb.
 - При распространении бинарника — обязательно прикладывать исходники или письменное предложение их предоставить.
 
 ### 6.2 Портируемые файлы SANE
@@ -345,7 +347,7 @@ hpscanjet/
 - добавить строку `/* Ported to Windows/libusb by ...; see docs/sane-port-patches.md */`;
 - комбинированная работа распространяется под GPLv2 (выбор v2 из «or later»).
 
-Если юридическая простота важнее — можно оставить весь проект `GPL-2.0-or-later`; но текущее решение — новый код `GPL-2.0-only`, SANE-файлы с их исходной лицензией, распространение комбинированной работы по GPLv2.
+Весь проект распространяется под `GPL-2.0-or-later`; файлы SANE сохраняют свои оригинальные заголовки, GPL-2.0-or-later и linking exception.
 
 ### 6.3 Third-party
 
@@ -539,7 +541,7 @@ cmake -S . -B build -G "MinGW Makefiles" `
   - `git init` (репозиторий пока не создан);
   - `README.md` (цель, статус, сборка, лицензия);
   - `COPYING` — полный текст GPLv2;
-  - `LICENSES/GPL-2.0-only.txt` — копия;
+  - `LICENSES/GPL-2.0-or-later.txt` — копия;
   - `.gitignore` (`build/`, `third_party/libusb/`, `third_party/libusb-1.0.30*`, `*.ppm`, `*.png`, `*.dll`, `*.a`, `*.o`);
   - пустые каталоги `src/`, `src/hp5400/`, `src/include/sane/`, `tests/`, `tools/`, `docs/`.
 - [x] **0.2** Добавить SPDX-заголовки в `README.md` и все созданные `.c/.h` (пока пустые). Для Markdown — раздел License.
@@ -983,7 +985,7 @@ Get-PnpDevice -PresentOnly |
 - [ ] Ошибка «устройство не найдено» возвращает код 2 и понятное сообщение.
 - [ ] Ошибка «устройство занято» возвращает код 3 и понятное сообщение.
 - [ ] Сборка с чистого листа проходит по `README.md`.
-- [ ] Все новые файлы имеют SPDX `GPL-2.0-only`.
+- [ ] Все новые файлы имеют SPDX `GPL-2.0-or-later`.
 - [ ] Оригинальные SANE-заголовки сохранены.
 
 ### 12.2 Команды приёмки
@@ -1102,4 +1104,37 @@ if (!(Test-Path scan.png)) { throw "no scan.png" }
 6. Выполнить следующую задачу.
 7. После выполнения — поставить `[x]` и обновить «Текущий статус».
 
-**Текущая следующая задача:** `0.1` — каркас репозитория, `COPYING`, SPDX, `.gitignore`.
+**Текущая следующая задача:** публикация `v0.1.0` — проверить Release zip, workflows и скриншоты.
+
+---
+
+## 17. Публикация v0.1.0
+
+- [x] `LICENSE`, `COPYING`, `LICENSES/GPL-2.0-or-later.txt`.
+- [x] `THIRD_PARTY_NOTICES.md`, `AUTHORS`, `CHANGELOG.md`.
+- [x] README quick start + ссылка на `docs/install.md`.
+- [x] `docs/install.md` с Zadig, GUI, GIMP.
+- [x] `docs/images/gui.png`, `zadig-steps.svg`, `gimp-menu.svg`.
+- [x] `scan_preview.bat`, `scan_document.bat`, `scan_photo.bat`.
+- [x] `tools/package_release.ps1` → `dist/hp5400scan-v0.1.0-win64.zip`.
+- [x] GitHub Actions: `.github/workflows/build.yml`, `release.yml`.
+- [x] Release zip собран: `dist/hp5400scan-v0.1.0-win64.zip` (~200 KB).
+- [x] `hp5400scan.exe --smoke` из распакованного release работает.
+- [ ] Заменить SVG-схемы Zadig/GIMP на реальные скриншоты (если есть).
+- [ ] Проверить Release zip на чистой Windows 10/11 x64.
+- [ ] Создать GitHub repo, topics, tag `v0.1.0`, Release notes.
+
+### Release assets
+
+```text
+hp5400scan-v0.1.0-win64.zip
+  hp5400scan.exe
+  hp5400gui.exe
+  scan_*.bat
+  tools/gimp/hp5400scan.py
+  tools/install_gimp_plugin.ps1
+  docs/install.md + images
+  README.md, PLAN.md, LICENSE, COPYING, THIRD_PARTY_NOTICES.md
+  LICENSES/GPL-2.0-or-later.txt
+  SHA256SUMS.txt
+```

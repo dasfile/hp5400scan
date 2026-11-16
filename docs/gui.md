@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # WinAPI GUI (`hp5400gui.exe`)
 
 `hp5400gui.exe` — минимальный GUI на чистом WinAPI C, без C++/Qt/GTK/Python/Tk.

@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Патчи при портировании SANE hp5400
 
 Оригинальные файлы: `third_party/sane-hp5400/` (pristine snapshot).

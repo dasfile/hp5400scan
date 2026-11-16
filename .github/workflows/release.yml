@@ -1,0 +1,77 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-libusb
+
+      - name: Stage libusb
+        run: |
+          mkdir -p third_party/libusb/lib third_party/libusb/include/libusb-1.0
+          cp /ucrt64/lib/libusb-1.0.a third_party/libusb/lib/
+          cp /ucrt64/include/libusb-1.0/libusb.h third_party/libusb/include/libusb-1.0/
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc.exe
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if (-not $tag) { $tag = "dev" }
+          $stage = "dist/hp5400scan-$tag-win64"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          New-Item -ItemType Directory -Force "$stage/tools/gimp" | Out-Null
+          New-Item -ItemType Directory -Force "$stage/docs/images" | Out-Null
+          Copy-Item build/hp5400scan.exe $stage
+          Copy-Item build/hp5400gui.exe $stage
+          Copy-Item scan_preview.bat,scan_document.bat,scan_photo.bat $stage
+          Copy-Item README.md,PLAN.md,LICENSE,COPYING,THIRD_PARTY_NOTICES.md,AUTHORS,CHANGELOG.md $stage
+          Copy-Item tools/gimp/hp5400scan.py "$stage/tools/gimp"
+          Copy-Item tools/install_gimp_plugin.ps1 "$stage/tools"
+          Copy-Item docs/*.md "$stage/docs"
+          Copy-Item docs/images/* "$stage/docs/images"
+          Copy-Item LICENSES "$stage/LICENSES" -Recurse
+          Get-ChildItem $stage -Recurse -File |
+            Where-Object { $_.Extension -in '.exe', '.py' } |
+            ForEach-Object {
+              $h = Get-FileHash -Algorithm SHA256 $_.FullName
+              "{0}  {1}" -f $h.Hash.ToLower(), $_.FullName.Substring($stage.Length + 1)
+            } | Set-Content -Encoding ASCII "$stage/SHA256SUMS.txt"
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/hp5400scan-$tag-win64.zip" -Force
+
+      - name: Upload release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true

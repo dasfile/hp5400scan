@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only
+/* SPDX-License-Identifier: GPL-2.0-or-later
  * Compatibility shim for SANE's internal _stdint.h include.
  */
 #ifndef HP5400_STDINT_SHIM_H

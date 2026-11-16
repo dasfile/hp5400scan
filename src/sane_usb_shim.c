@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only
+/* SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (C) 2026 hp5400scan contributors
  *
  * Implementation of the sanei_usb subset used by hp5400_sanei.c.

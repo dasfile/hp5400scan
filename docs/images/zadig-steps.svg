@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="560" viewBox="0 0 960 560">
+  <rect width="960" height="560" fill="#f6f7f9"/>
+  <text x="32" y="48" font-family="Segoe UI, Arial" font-size="26" font-weight="700" fill="#1f2937">Zadig: привязка WinUSB</text>
+  <text x="32" y="78" font-family="Segoe UI, Arial" font-size="15" fill="#4b5563">Схема шагов. Реальный вид Zadig может немного отличаться.</text>
+
+  <g font-family="Segoe UI, Arial">
+    <rect x="32" y="108" width="440" height="170" rx="14" fill="#ffffff" stroke="#d1d5db"/>
+    <circle cx="62" cy="138" r="16" fill="#2563eb"/>
+    <text x="62" y="144" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">1</text>
+    <text x="90" y="144" font-size="18" font-weight="700" fill="#111827">Options → List All Devices</text>
+    <text x="90" y="174" font-size="14" fill="#4b5563">Подключить сканер и включить питание.</text>
+    <text x="90" y="198" font-size="14" fill="#4b5563">Запустить Zadig от администратора.</text>
+    <text x="90" y="222" font-size="14" fill="#4b5563">Включить показ всех USB-устройств.</text>
+
+    <rect x="488" y="108" width="440" height="170" rx="14" fill="#ffffff" stroke="#d1d5db"/>
+    <circle cx="518" cy="138" r="16" fill="#2563eb"/>
+    <text x="518" y="144" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">2</text>
+    <text x="546" y="144" font-size="18" font-weight="700" fill="#111827">Выбрать сканер</text>
+    <text x="546" y="174" font-size="14" fill="#4b5563">HP Scanjet 5400C Series</text>
+    <text x="546" y="198" font-size="14" fill="#4b5563">USB ID: 03F0 1105</text>
+    <text x="546" y="222" font-size="14" fill="#4b5563">Driver: (NONE) — это нормально.</text>
+
+    <rect x="32" y="300" width="440" height="170" rx="14" fill="#ffffff" stroke="#d1d5db"/>
+    <circle cx="62" cy="330" r="16" fill="#2563eb"/>
+    <text x="62" y="336" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">3</text>
+    <text x="90" y="336" font-size="18" font-weight="700" fill="#111827">Target: WinUSB</text>
+    <text x="90" y="366" font-size="14" fill="#4b5563">Справа от стрелки выбрать</text>
+    <text x="90" y="390" font-size="14" font-weight="700" fill="#111827">WinUSB (v6.1.7600.16385)</text>
+    <text x="90" y="414" font-size="14" fill="#4b5563">Не libusb-win32 и не libusbK.</text>
+
+    <rect x="488" y="300" width="440" height="170" rx="14" fill="#ffffff" stroke="#d1d5db"/>
+    <circle cx="518" cy="330" r="16" fill="#16a34a"/>
+    <text x="518" y="336" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">4</text>
+    <text x="546" y="336" font-size="18" font-weight="700" fill="#111827">Install Driver</text>
+    <text x="546" y="366" font-size="14" fill="#4b5563">Нажать Install Driver.</text>
+    <text x="546" y="390" font-size="14" fill="#4b5563">Дождаться завершения.</text>
+    <text x="546" y="414" font-size="14" fill="#4b5563">Проверить: hp5400scan.exe --smoke</text>
+  </g>
+
+  <text x="32" y="520" font-family="Segoe UI, Arial" font-size="14" fill="#6b7280">После этого сканер будет виден как WinUSB-устройство, а не как Imaging/WIA.</text>
+</svg>

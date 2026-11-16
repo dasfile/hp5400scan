@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Install the GIMP 2.10 Python-Fu plug-in into the current user's profile.
 $ErrorActionPreference = 'Stop'
 

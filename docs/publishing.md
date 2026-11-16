@@ -1,0 +1,75 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# Публикация на GitHub
+
+## 1. Репозиторий
+
+```powershell
+git init
+git branch -M main
+git add -A
+git commit -m "Initial public release: HP ScanJet 5400C/5470C/5490C on Windows x64"
+git remote add origin https://github.com/<user>/hp5400scan.git
+git push -u origin main
+```
+
+Suggested GitHub topics:
+
+```text
+scanner hp-scanjet sane winusb libusb windows twain gimp
+```
+
+## 2. Release
+
+Собрать zip:
+
+```powershell
+.\tools\package_release.ps1 -Version 0.1.0
+```
+
+Результат:
+
+```text
+dist\hp5400scan-v0.1.0-win64.zip
+```
+
+Проверить:
+
+- `hp5400scan.exe --smoke` из распакованного zip;
+- `hp5400gui.exe`;
+- `Filters → HP5400 → Scan...` в GIMP;
+- содержимое zip и `SHA256SUMS.txt`.
+
+## 3. Тег и GitHub Actions
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Тег `v*` запускает `.github/workflows/release.yml`, который собирает
+Windows-артефакты и прикладывает zip к Release.
+
+Если Actions недоступны — приложить `dist\hp5400scan-v0.1.0-win64.zip`
+к Release вручную.
+
+## 4. Release notes
+
+Кратко:
+
+- native Windows 10/11 x64;
+- WinUSB + libusb, без своего kernel-драйвера;
+- SANE `hp5400` backend;
+- CLI + WinAPI GUI + GIMP Python-Fu;
+- flatbed only, TPA/film не поддерживается;
+- GIMP 2.10 x64 with Python-Fu.
+
+## 5. Скриншоты
+
+В `docs/images/`:
+
+- `gui.png` — реальный скриншот GUI;
+- `zadig-steps.svg` — схема шагов Zadig;
+- `gimp-menu.svg` — схема меню GIMP.
+
+Для публикации желательно заменить SVG-схемы на реальные скриншоты Zadig и
+GIMP, если они есть.

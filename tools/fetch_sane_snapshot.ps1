@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Download the pinned SANE hp5400 snapshot into third_party/sane-hp5400.
 
 param(

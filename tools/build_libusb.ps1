@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Build libusb-1.0.30 with WinLibs GCC via MSYS2 bash/make.
 
 $ErrorActionPreference = 'Stop'
@@ -9,7 +9,9 @@ $Tar = Join-Path $ThirdParty 'libusb-1.0.30.tar.bz2'
 $Src = Join-Path $ThirdParty 'libusb-1.0.30'
 $Prefix = Join-Path $ThirdParty 'libusb'
 $Url = 'https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2'
-$Bash = 'C:\msys64\usr\bin\bash.exe'
+$Bash = if ($env:HP5400_BASH) { $env:HP5400_BASH } else { 'C:\msys64\usr\bin\bash.exe' }
+$Gcc = if ($env:HP5400_GCC) { $env:HP5400_GCC } else { 'C:\mingw64\bin\gcc.exe' }
+$GccDir = Split-Path -Parent $Gcc
 
 New-Item -ItemType Directory -Force $ThirdParty | Out-Null
 
@@ -27,11 +29,13 @@ if (-not (Test-Path $Tar)) {
 if (-not (Test-Path $Bash)) { throw "MSYS2 bash not found: $Bash" }
 
 $RootPosix = (& $Bash -lc "cygpath -u '$Root'").Trim()
+$GccDirPosix = (& $Bash -lc "cygpath -u '$GccDir'").Trim()
 if (-not $RootPosix) { throw "failed to convert path to MSYS2: $Root" }
+if (-not $GccDirPosix) { throw "failed to convert GCC path to MSYS2: $GccDir" }
 
 $Script = @'
 set -e
-export PATH=/c/mingw64/bin:$PATH
+export PATH=__GCC__:$PATH
 cd __ROOT__
 cd third_party
 if [ ! -d libusb-1.0.30 ]; then
@@ -47,7 +51,7 @@ cd libusb-1.0.30
 make -j4
 make install
 '@
-$Script = $Script.Replace('__ROOT__', $RootPosix)
+$Script = $Script.Replace('__ROOT__', $RootPosix).Replace('__GCC__', $GccDirPosix)
 
 & $Bash -lc $Script
 if ($LASTEXITCODE -ne 0) { throw "libusb build failed with exit code $LASTEXITCODE" }

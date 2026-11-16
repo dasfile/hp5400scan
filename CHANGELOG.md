@@ -1,0 +1,41 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# Changelog
+
+## v0.1.0 — 2026-11-17
+
+First public release.
+
+### Added
+
+- Native Windows 10/11 x64 support through WinUSB + libusb, without a custom
+  kernel-mode driver.
+- Port of the SANE `hp5400` backend for HP ScanJet 5400C / 5470C / 5490C.
+- CLI `hp5400scan.exe`:
+  - `--smoke`, `--preview`, `--scan`;
+  - `--dpi`, `--mode`, `--area`, `--output`;
+  - PPM/PNG, color/gray/lineart;
+  - `--raw`, `--invert`, `--gamma`, `--swap-rb` diagnostics;
+  - Ctrl+C and named-event cancellation.
+- Native WinAPI GUI `hp5400gui.exe`:
+  - profiles A4/Photo/Preview/Custom;
+  - Smoke, Preview, Scan, Cancel;
+  - live log, timestamped output, Open in GIMP, Open folder.
+- GIMP 2.10 Python-Fu plug-in (`Filters → HP5400 → Scan...`).
+- Per-channel tone curves matched against Win2000 VM golden scans.
+- Documentation, GPLv2 licensing and third-party notices.
+
+### Fixed
+
+- Removed erroneous 8-bit inversion; the scanner returns positive RGB.
+- Corrected `iColourOffset` to 0 for normal scans.
+- Added lamp warm-up before calibration.
+- Fixed `SetDefaultGamma` loop bound (65336 → 65536).
+
+### Limitations
+
+- Flatbed only; TPA/film scanning is not supported.
+- GIMP 2.10 x64 with Python-Fu is required for the GIMP plug-in.
+- The GIMP plug-in is a Python `.py` plugin, not a TWAIN/DLL driver.
+- Binaries are unsigned; Windows SmartScreen may warn.
+- Scanner is USB 1.1; 600+ dpi scans are slow.
+- 1200 dpi is not yet validated; 2400 dpi is not enabled by default.

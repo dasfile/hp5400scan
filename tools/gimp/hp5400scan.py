@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: GPL-2.0-or-later
 # GIMP 2.10 Python-Fu plug-in for hp5400scan.exe
 from gimpfu import *
 import os
@@ -66,7 +66,7 @@ register(
     "Scan with HP ScanJet 5470c",
     "Scan with hp5400scan.exe and open the result in GIMP",
     "hp5400scan",
-    "GPLv2",
+    "GPLv2+",
     "2026",
     "<Image>/Filters/HP5400/Scan...",
     "",

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only
+/* SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (C) 2026 hp5400scan contributors
  *
  * Default tone curves were fitted against the Win2000/HP driver golden scan

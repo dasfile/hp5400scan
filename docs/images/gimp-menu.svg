@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="360" viewBox="0 0 720 360">
+  <rect width="720" height="360" fill="#f6f7f9"/>
+  <text x="30" y="46" font-family="Segoe UI, Arial" font-size="24" font-weight="700" fill="#1f2937">GIMP 2.10: сканирование</text>
+  <text x="30" y="76" font-family="Segoe UI, Arial" font-size="14" fill="#4b5563">После установки hp5400scan.py и перезапуска GIMP.</text>
+
+  <rect x="30" y="110" width="300" height="180" rx="10" fill="#ffffff" stroke="#d1d5db"/>
+  <text x="50" y="145" font-family="Segoe UI, Arial" font-size="16" font-weight="700" fill="#111827">Filters</text>
+  <text x="50" y="176" font-family="Segoe UI, Arial" font-size="15" fill="#374151">HP5400</text>
+  <text x="70" y="206" font-family="Segoe UI, Arial" font-size="15" fill="#2563eb" font-weight="700">Scan...</text>
+  <text x="70" y="234" font-family="Segoe UI, Arial" font-size="13" fill="#6b7280">DPI / Mode / Area</text>
+
+  <path d="M350 200 L430 200" stroke="#9ca3af" stroke-width="3" fill="none"/>
+  <path d="M420 190 L438 200 L420 210" stroke="#9ca3af" stroke-width="3" fill="none"/>
+
+  <rect x="450" y="110" width="240" height="180" rx="10" fill="#ffffff" stroke="#d1d5db"/>
+  <text x="470" y="145" font-family="Segoe UI, Arial" font-size="16" font-weight="700" fill="#111827">hp5400scan.exe</text>
+  <text x="470" y="176" font-family="Segoe UI, Arial" font-size="14" fill="#374151">--scan --dpi 300</text>
+  <text x="470" y="200" font-family="Segoe UI, Arial" font-size="14" fill="#374151">--mode color</text>
+  <text x="470" y="224" font-family="Segoe UI, Arial" font-size="14" fill="#374151">--output temp.png</text>
+  <text x="470" y="258" font-family="Segoe UI, Arial" font-size="14" fill="#16a34a" font-weight="700">→ PNG → GIMP</text>
+</svg>

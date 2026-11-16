@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Golden scans
 
 Reference scans made in the Win2000 VM with the original HP driver/software.

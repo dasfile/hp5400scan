@@ -1,0 +1,15 @@
+# Authors
+
+## hp5400scan
+
+- hp5400scan contributors
+
+## Ported SANE hp5400 backend
+
+- Martijn van Oosterhout <kleptog@svana.org>
+- Thomas Soumarmon <thomas.soumarmon@cogitae.net>
+- Henning Meier-Geinitz <henning@meier-geinitz.de>
+- Bertrik Sikken <bertrik@zonnet.nl>
+- Ralph Little <skelband@gmail.com>
+
+See the original headers in `src/hp5400/` and `THIRD_PARTY_NOTICES.md`.

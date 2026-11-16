@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Заметки по протоколу HP ScanJet 5400C
 
 Источник: SANE `hp5400` (commit `7bf6abe2bd1b1cb916aa87b6a377a7ee70313eb3`).

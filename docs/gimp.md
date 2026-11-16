@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # GIMP 2.10 Python-Fu plug-in
 
 Плагин вызывает `hp5400scan.exe`, сканирует в PNG и открывает результат в GIMP.

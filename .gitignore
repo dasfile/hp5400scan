@@ -2,6 +2,7 @@
 /build/
 /build-*/
 /out/
+/dist/
 
 # Vendored binaries and sources (recreated by tools/build_libusb.ps1)
 /third_party/libusb/
@@ -11,8 +12,10 @@
 # Scan output
 *.ppm
 *.pgm
-*.png
 *.dat
+*.png
+# Documentation screenshots must be tracked
+!docs/images/*.png
 
 # Object/library files
 *.o
