@@ -21,11 +21,22 @@ add_executable(hp5400scan
   src/main.c
   src/log.c
   src/usb_win32.c
+  src/sane_usb_shim.c
+  src/hp5400/hp5400_internal.c
+  src/hp5400/hp5400_sanei.c
+  src/hp5400/hp5400_debug.c
 )
 
 target_include_directories(hp5400scan PRIVATE
   src
+  src/hp5400
+  src/include
   "${LIBUSB_INCLUDE}"
+)
+
+target_compile_definitions(hp5400scan PRIVATE
+  STANDALONE
+  HP5400_NO_MAIN
 )
 
 target_compile_options(hp5400scan PRIVATE
@@ -38,6 +49,7 @@ target_link_libraries(hp5400scan PRIVATE
   "${LIBUSB_LIB}"
   setupapi
   cfgmgr32
+  ws2_32
 )
 
 set_target_properties(hp5400scan PROPERTIES

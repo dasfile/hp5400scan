@@ -23,6 +23,20 @@
 | при необходимости | `u_long` → `unsigned long` | MinGW |
 | при необходимости | `strcasecmp` → `_stricmp` | MSVCRT/UCRT |
 
+## Фактически внесённые патчи
+
+| Файл | Изменение | Причина |
+|---|---|---|
+| `hp5400.h` | `#include "sane_compat.h"` | `SANE_Word`, `SANE_Byte` |
+| `hp5400_xfer.h` | `#include "sane_compat.h"` | `HP5400_SANE_STATIC` до объявлений |
+| `hp5400_internal.h` | через `src/include/_stdint.h` | замена SANE-заголовка |
+| `hp5400_internal.c` | `winsock2.h`, `windows.h`, `NOMINMAX` | `Sleep`, `htons`/`htonl`, `u_long` |
+| `hp5400_internal.c` | `sleep(1)` → `Sleep(1000)` | Win32 |
+| `hp5400_internal.c` | `main()` под `STANDALONE && !HP5400_NO_MAIN` | наш `main.c` |
+| `hp5400_internal.c` | инверсия 8-bit строк в `DoScan` | сканер отдаёт 0 = white |
+| `hp5400_sanei.c` | `#include <stdlib.h>` | `malloc`/`free` |
+| `hp5400_sanei.c` | `sanei_usb_*` через shim | libusb |
+
 ## Правила
 
 - Не менять математику калибровки, регистры и тайминги без причины.

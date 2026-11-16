@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "hp5400.h"
+#include "hp5400_debug.h"
+#include "hp5400_internal.h"
 #include "log.h"
 #include "usb_win32.h"
 
@@ -11,14 +14,15 @@
 
 static void usage(const char *argv0)
 {
-    printf("Usage: %s --smoke [--verbose|--debug]\n", argv0);
+    printf("Usage: %s --smoke|--preview [--verbose|--debug]\n", argv0);
     printf("\n");
     printf("  --smoke    find the scanner, open WinUSB interface, read firmware version\n");
+    printf("  --preview  scan a full page at 75 dpi to output.ppm (moves the carriage!)\n");
     printf("  --verbose  informational logging (default)\n");
     printf("  --debug    libusb debug logging\n");
     printf("  --help     show this help\n");
     printf("\n");
-    printf("This command does not move the scanner carriage.\n");
+    printf("--smoke does not move the scanner carriage.\n");
 }
 
 static void dump_bytes(const uint8_t *data, int len)
@@ -91,9 +95,38 @@ static int run_smoke(int debug)
     return 5;
 }
 
+static int run_preview(void)
+{
+    THWParams scanner;
+    int rc;
+
+    LOG_WARN("preview will move the scanner carriage; keep the power switch reachable");
+    hp5400_dbg_start();
+    (void)InitHp5400_internal();
+
+    if (HP5400Open(&scanner, NULL) < 0) {
+        LOG_ERROR("HP5400Open failed");
+        (void)FreeHp5400_internal();
+        return 4;
+    }
+
+    rc = PreviewScan(scanner.iXferHandle);
+    HP5400Close(&scanner);
+    (void)FreeHp5400_internal();
+
+    if (rc < 0) {
+        LOG_ERROR("PreviewScan failed");
+        return 4;
+    }
+
+    LOG_INFO("preview written to output.ppm");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int smoke = 0;
+    int preview = 0;
     int debug = 0;
 
     log_set_level(LOG_LEVEL_INFO);
@@ -101,6 +134,8 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--smoke") == 0) {
             smoke = 1;
+        } else if (strcmp(argv[i], "--preview") == 0) {
+            preview = 1;
         } else if (strcmp(argv[i], "--verbose") == 0) {
             log_set_level(LOG_LEVEL_INFO);
         } else if (strcmp(argv[i], "--debug") == 0) {
@@ -117,10 +152,18 @@ int main(int argc, char **argv)
         }
     }
 
-    if (!smoke) {
-        usage(argv[0]);
-        return 0;
+    if (smoke && preview) {
+        fprintf(stderr, "--smoke and --preview are mutually exclusive\n");
+        return 1;
     }
 
-    return run_smoke(debug);
+    if (smoke) {
+        return run_smoke(debug);
+    }
+    if (preview) {
+        return run_preview();
+    }
+
+    usage(argv[0]);
+    return 0;
 }

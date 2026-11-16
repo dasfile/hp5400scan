@@ -1,10 +1,10 @@
 # PLAN.md — hp5400scan: user-space сканер HP ScanJet 5400c / 5470c для Windows 10 x64
 
 > **Лицензия проекта:** GPL-2.0-only (GPLv2).
-> **Статус:** Phase 0 завершена; Phase 1 (USB smoke test) реализована и проверена.
+> **Статус:** Phase 0–2 завершены; `--preview` работает, изображение сохраняется в PPM.
 > **Дата обновления:** 2026-11-16.
-> **Текущая точка:** Phase 2, задача 2.1.
-> **Следующее действие:** портировать SANE hp5400 в `src/hp5400/` и собрать `--preview` 75 dpi.
+> **Текущая точка:** Phase 3, задача 3.1.
+> **Следующее действие:** добавить CLI (`--dpi`, `--mode`, `--area`, `--output`) и сохранение PNG.
 
 ---
 
@@ -35,13 +35,13 @@
 ```text
 Phase 0 — окружение и лицензия      [x] готово
 Phase 1 — USB smoke test            [x] готово, проверено на сканере
-Phase 2 — транспорт и preview       [ ] не начато
+Phase 2 — транспорт и preview       [x] готово (PPM, 644×878)
 Phase 3 — CLI и PNG                 [ ] не начато
 Phase 4 — качество и валидация      [ ] не начато
 Phase 5 — опционально (TWAIN/GUI)   [ ] не начато
 ```
 
-**Следующая конкретная задача:** `2.1` — скопировать SANE hp5400 в `src/hp5400/` и начать слой совместимости.
+**Следующая конкретная задача:** `3.1` — реализовать CLI и сохранение PNG.
 
 ---
 
@@ -640,8 +640,8 @@ cmake -S . -B build -G "MinGW Makefiles" `
 
 **Цель:** получить первый валидный `output.ppm` на 75 dpi. Это главный технический рубеж.
 
-- [ ] **2.1** Скопировать `third_party/sane-hp5400/*` в `src/hp5400/` и создать `docs/sane-port-patches.md`.
-- [ ] **2.2** Создать `src/sane_compat.h`:
+- [x] **2.1** Скопировать `third_party/sane-hp5400/*` в `src/hp5400/` и создать `docs/sane-port-patches.md`.
+- [x] **2.2** Создать `src/sane_compat.h`:
   - `SANE_Byte` = `uint8_t`;
   - `SANE_Word` = `int32_t`;
   - `SANE_Int` = `int32_t`;
@@ -651,14 +651,14 @@ cmake -S . -B build -G "MinGW Makefiles" `
   - `HP5400_SANE_STATIC` (пусто);
   - `htons` / `htonl` — переносимые макросы/функции;
   - `SleepMs()` / `Pause()` вместо `usleep`/`sleep`.
-- [ ] **2.3** Создать `src/include/sane/sanei_usb.h` — shim с прототипами, совпадающими с upstream:
+- [x] **2.3** Создать `src/include/sane/sanei_usb.h` — shim с прототипами, совпадающими с upstream:
   - `sanei_usb_open`;
   - `sanei_usb_close`;
   - `sanei_usb_get_vendor_product`;
   - `sanei_usb_control_msg`;
   - `sanei_usb_read_bulk`;
   - `sanei_usb_write_bulk`.
-- [ ] **2.4** Реализовать shim в `src/usb_win32.c`:
+- [x] **2.4** Реализовать shim в `src/usb_win32.c`:
   - `sanei_usb_open` игнорирует имя SANE и открывает первое устройство `03f0:1005`/`1105`;
   - `sanei_usb_close`;
   - `sanei_usb_get_vendor_product` возвращает сохранённые VID/PID;
@@ -666,20 +666,20 @@ cmake -S . -B build -G "MinGW Makefiles" `
   - `sanei_usb_read_bulk` → `libusb_bulk_transfer` с найденным bulk IN endpoint;
   - `sanei_usb_write_bulk` → bulk OUT;
   - логирование всех ошибок через `libusb_error_name`.
-- [ ] **2.5** Патчи исходников SANE (минимальные, фиксировать в `docs/sane-port-patches.md`):
+- [x] **2.5** Патчи исходников SANE (минимальные, фиксировать в `docs/sane-port-patches.md`):
   - `hp5400_internal.h`: `#include "../include/_stdint.h"` → `#include <stdint.h>`;
   - `hp5400_internal.c`: `#include <netinet/in.h>` → `#include "sane_compat.h"`; `usleep`/`sleep` → `SleepMs`/`Pause`;
   - `hp5400_sanei.c`: `#include "../include/sane/sanei_usb.h"` → наш shim;
   - `hp5400_debug.c/.h`: `sanei_debug` → `log_debug` (или совместимый макрос);
   - `hp5400_internal.c`: upstream `main()` обернуть в `#ifdef HP5400_STANDALONE_MAIN`, чтобы наш `main.c` был точкой входа;
   - при необходимости: `u_long` → `unsigned long`, `strcasecmp` → `_stricmp`.
-- [ ] **2.6** Добавить `--preview`:
+- [x] **2.6** Добавить `--preview`:
   - `HP5400Open(&params, NULL)`;
   - проверка версии;
   - `PreviewScan(handle)` → `output.ppm`;
   - корректный `HP5400Close`.
-- [ ] **2.7** Проверить, что `PreviewScan` пишет P6 PPM и изображение открывается.
-- [ ] **2.8** Добавить в лог этапы: open → version → lamp warmup → calibrate → scan → finish.
+- [x] **2.7** Проверить, что `PreviewScan` пишет P6 PPM и изображение открывается.
+- [x] **2.8** Добавить в лог этапы: open → version → lamp warmup → calibrate → scan → finish.
 
 **Done when:**
 
@@ -689,6 +689,8 @@ cmake -S . -B build -G "MinGW Makefiles" `
 # изображение открывается, геометрия похожа на страницу
 # каретка вернулась/остановилась, лампа выключилась
 ```
+
+**Факт (2026-11-16):** `output.ppm` — 644×878 P6, 1 696 296 байт; изображение видно после инверсии (0 = white). Контраст пока низкий — улучшение в Phase 4.
 
 **Если прервано:** проверить, на каком этапе лог оборвался; первые подозреваемые — неверный endpoint, таймаут bulk, несовпадение версии, ошибка `claim_interface`.
 
@@ -1036,6 +1038,9 @@ if (!(Test-Path scan.png)) { throw "no scan.png" }
 - Прочитана версия: `SilitekIBlizd C3 ScannerV0.84`.
 - Phase 0 завершена: каркас, лицензия, libusb 1.0.30, SANE snapshot, stb.
 - Phase 1 реализована: `--smoke` на C/libusb, exit code 0.
+- Phase 2: портирован SANE hp5400, `--preview` прошёл, `output.ppm` 644×878.
+- Обнаружена инверсия 8-bit данных (0 = white), добавлена инверсия в `DoScan`.
+- Контраст preview низкий — вынести в Phase 4.
 
 ---
 
