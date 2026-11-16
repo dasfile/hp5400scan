@@ -750,12 +750,12 @@ cmake -S . -B build -G "MinGW Makefiles" `
 
 **Цель:** стабильные и предсказуемые сканы; понятная диагностика.
 
-- [ ] **4.1** Получить эталонный скан в Win2000 VM или Linux+SANE (если доступно) и сравнить:
+- [~] **4.1** Получить эталонный скан в Win2000 VM или Linux+SANE (если доступно) и сравнить (gamma 2.2 уже добавлена; эталон — ещё нет):
   - геометрию (положение краёв, масштаб);
   - порядок цветов (RGB vs BGR);
   - уровни чёрного/белого;
   - ориентацию.
-- [~] **4.2** Проверить режимы (75/150 уже проверены):
+- [~] **4.2** Проверить режимы (75/150/300 проверены; 600+ — нет):
   - 75 dpi — preview;
   - 150 dpi;
   - 300 dpi;
@@ -784,6 +784,8 @@ cmake -S . -B build -G "MinGW Makefiles" `
   cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_C_COMPILER=C:/mingw64/bin/gcc.exe
   cmake --build build -j
   ```
+
+**Факт (2026-11-16):** gamma 2.2 в `DoScan`; `preview_gamma.png` 644×878, средняя яркость ~223; 300 dpi color 30×30 мм → 360×354 PNG.
 
 **Done when:**
 
@@ -1047,6 +1049,8 @@ if (!(Test-Path scan.png)) { throw "no scan.png" }
 - Добавлен `src/image.c`: PPM P6 → PNG, gray, lineart.
 - Проверены PNG color 150 dpi (242×236), gray 75 dpi (65×59) и lineart 75 dpi (65×59).
 - Добавлен Ctrl+C handler; физическая проверка отмены ещё нужна.
+- Добавлена gamma 2.2 после инверсии; preview стал контрастным.
+- Проверен 300 dpi color: 30×30 мм → 360×354 PNG.
 
 ---
 

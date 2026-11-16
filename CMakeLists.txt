@@ -53,6 +53,7 @@ target_link_libraries(hp5400scan PRIVATE
   setupapi
   cfgmgr32
   ws2_32
+  m
 )
 
 set_target_properties(hp5400scan PROPERTIES

@@ -34,6 +34,7 @@
 | `hp5400_internal.c` | `sleep(1)` → `Sleep(1000)` | Win32 |
 | `hp5400_internal.c` | `main()` под `STANDALONE && !HP5400_NO_MAIN` | наш `main.c` |
 | `hp5400_internal.c` | инверсия 8-bit строк в `DoScan` | сканер отдаёт 0 = white |
+| `hp5400_internal.c` | gamma 2.2 LUT после инверсии | контраст preview |
 | `hp5400_sanei.c` | `#include <stdlib.h>` | `malloc`/`free` |
 | `hp5400_sanei.c` | `sanei_usb_*` через shim | libusb |
 

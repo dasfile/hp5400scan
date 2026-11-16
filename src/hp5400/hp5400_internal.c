@@ -823,6 +823,26 @@ DoAverageScan (int iHandle, struct ScanRequest *req, int code,
 }
 
 #ifdef STANDALONE
+static unsigned char g_gamma_lut[256];
+static int g_gamma_ready;
+
+static void
+ensure_gamma_lut (void)
+{
+  int i;
+
+  if (g_gamma_ready)
+    return;
+
+  /* PORT: default display gamma; the raw scanner data is inverted. */
+  for (i = 0; i < 256; i++)
+    {
+      g_gamma_lut[i] =
+	(unsigned char) (pow (i / 255.0, 2.2) * 255.0 + 0.5);
+    }
+  g_gamma_ready = 1;
+}
+
 HP5400_SANE_STATIC
 int
 DoScan (int iHandle, struct ScanRequest *req, const char *filename, int code,
@@ -860,6 +880,7 @@ DoScan (int iHandle, struct ScanRequest *req, const char *filename, int code,
 	   htons (res->ysize));
   fprintf (file, "%d\n", 255);
 
+  ensure_gamma_lut ();
   lineBytes = htonl (res->xsize);
   buffer = malloc (lineBytes + 1);
   for (i = 0; i < htons (res->ysize); i++)
@@ -871,7 +892,7 @@ DoScan (int iHandle, struct ScanRequest *req, const char *filename, int code,
       /* PORT: this scanner returns inverted 8-bit samples (0 = white). */
       for (k = 0; k < lineBytes; k++)
 	{
-	  pixels[k] = (unsigned char) (255 - pixels[k]);
+	  pixels[k] = g_gamma_lut[255 - pixels[k]];
 	}
 
       fwrite (buffer, lineBytes, 1, file);
