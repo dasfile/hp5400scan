@@ -60,3 +60,25 @@ target_link_libraries(hp5400scan PRIVATE
 set_target_properties(hp5400scan PROPERTIES
   OUTPUT_NAME "hp5400scan"
 )
+
+add_executable(hp5400gui WIN32
+  src/gui_win32.c
+)
+
+target_compile_options(hp5400gui PRIVATE
+  -Wall
+  -Wextra
+  -Wpedantic
+)
+
+target_link_libraries(hp5400gui PRIVATE
+  comctl32
+  comdlg32
+  shell32
+  user32
+  gdi32
+)
+
+set_target_properties(hp5400gui PROPERTIES
+  OUTPUT_NAME "hp5400gui"
+)

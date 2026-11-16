@@ -1,10 +1,10 @@
 # PLAN.md — hp5400scan: user-space сканер HP ScanJet 5400c / 5470c для Windows 10 x64
 
 > **Лицензия проекта:** GPL-2.0-only (GPLv2).
-> **Статус:** Phase 0–3 завершены; цвет исправлен и сверен с golden; Phase 4 частично; далее GUI/GIMP.
+> **Статус:** Phase 0–4 (цвет/150–600 dpi) готовы; WinAPI GUI и GIMP Python-Fu реализованы.
 > **Дата обновления:** 2026-11-16.
-> **Текущая точка:** Phase 5A, WinAPI GUI.
-> **Следующее действие:** вынести scan API и сделать `hp5400gui.exe` на WinAPI C.
+> **Текущая точка:** Phase 5C (опционально) / добивка Phase 4.
+> **Следующее действие:** проверить GUI cancel, error handling; TWAIN DS — только если нужен NAPS2.
 
 ---
 
@@ -38,10 +38,10 @@ Phase 1 — USB smoke test            [x] готово, проверено на 
 Phase 2 — транспорт и preview       [x] готово (PPM, 644×878)
 Phase 3 — CLI и PNG                 [x] готово (progress минимальный)
 Phase 4 — качество и валидация      [~] цвет и 150–600 dpi готовы
-Phase 5 — GUI/GIMP/TWAIN            [~] GUI следующий
+Phase 5 — GUI/GIMP/TWAIN            [~] GUI + GIMP готовы
 ```
 
-**Следующая конкретная задача:** `5A.1` — вынести scan API и сделать WinAPI GUI.
+**Следующая конкретная задача:** `5A.2` — добить GUI (cancel/логи/ошибки) или `5C.1` TWAIN DS.
 
 ---
 
@@ -806,17 +806,17 @@ cmake -S . -B build -G "MinGW Makefiles" `
 
 ### Phase 5 — GUI, GIMP, TWAIN
 
-- [~] **5A.1** Вынести сканирование в `scan_api.c`:
+- [ ] **5A.1** Вынести сканирование в `scan_api.c` (GUI v1 пока запускает CLI через `CreateProcess`; рефакторинг позже):
   - `scan_preview()`, `scan_image()`;
   - callbacks логов/прогресса;
   - CLI и GUI используют один код.
-- [ ] **5A.2** Сделать `hp5400gui.exe` на чистом WinAPI C:
+- [x] **5A.2** Сделать `hp5400gui.exe` на чистом WinAPI C:
   - `WinMain`, `CreateWindowEx`, `BUTTON`, `COMBOBOX`, `EDIT`, `STATIC`;
   - без C++, Qt, GTK, Python/Tk;
-  - worker thread + `PostMessage`, отмена через `cancel_requested()`;
-  - профили A4/фото/preview/custom;
-  - `GetSaveFileName`, `ShellExecute` (GIMP/папка).
-- [ ] **5B.1** GIMP Python-Fu plug-in:
+  - worker thread + `PostMessage`, отмена через named event;
+  - `GetSaveFileName`, `ShellExecute` (GIMP/папка);
+  - GUI v1 запускает `hp5400scan.exe`, лог через файл.
+- [x] **5B.1** GIMP Python-Fu plug-in:
   - `%APPDATA%\GIMP\2.10\plug-ins\hp5400scan.py`;
   - Python 2.7 (GIMP 2.10);
   - меню `Filters → HP5400 → Scan...`;
@@ -1078,6 +1078,10 @@ if (!(Test-Path scan.png)) { throw "no scan.png" }
 - Добавлены per-channel tone curves по VM golden; 150/300/600 mean RGB совпадают.
 - Добавлены `--raw`, `--invert`, `--gamma`, `--swap-rb`.
 - TPA/плёнка признана бесперспективной и вынесена из scope.
+- Добавлен `hp5400gui.exe` на чистом WinAPI C (CLI через `CreateProcess`).
+- Добавлен named event `Local\hp5400scan_cancel` для отмены из GUI.
+- Добавлен GIMP 2.10 Python-Fu plug-in: `Filters → HP5400 → Scan...`.
+- GIMP plug-in установлен в профиль и зарегистрирован в `pluginrc`.
 
 ---
 

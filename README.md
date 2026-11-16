@@ -11,10 +11,12 @@ User-space утилита для сканера **HP ScanJet 5400C Series** на
 
 - Phase 0 — каркас и окружение: готово.
 - Phase 1 — USB smoke test: готово и проверено на сканере.
-- Phase 2 — первый `--preview` 75 dpi: работает; PPM 644×878, требуется улучшение контраста.
+- Phase 2 — первый `--preview` 75 dpi: работает; цвет исправлен.
 - Phase 3 — CLI (`--scan`, `--dpi`, `--mode`, `--area`, `--output`), PNG и Ctrl+C: готово.
 - Phase 4 — качество: цвет исправлен по VM golden, 150/300/600 dpi проверены.
-- Далее — WinAPI GUI (`hp5400gui.exe`) и GIMP Python-Fu plug-in.
+- GUI: `hp5400gui.exe` на WinAPI C.
+- GIMP 2.10: Python-Fu plug-in `Filters → HP5400 → Scan...`.
+- Далее — опционально TWAIN DS, error handling и полировка GUI.
 
 Подробный план, текущая точка и инструкции по возврату — в [PLAN.md](PLAN.md).
 
@@ -22,7 +24,7 @@ User-space утилита для сканера **HP ScanJet 5400C Series** на
 
 | Параметр | Значение |
 |---|---|
-| Модель | HP Scanjet 5400C Series |
+| Модель | HP ScanJet 5470c (в системе — 5400C Series) |
 | VID:PID | `03F0:1105` |
 | Прошивка | `SilitekIBlizd C3 ScannerV0.84` |
 | USB | 1.1 full speed |
@@ -44,11 +46,32 @@ cmake --build build -j
 
 ## Запуск
 
+CLI:
+
 ```powershell
 .\build\hp5400scan.exe --smoke
+.\build\hp5400scan.exe --preview --output preview.png
+.\build\hp5400scan.exe --scan --dpi 300 --mode color `
+  --area 0,0,216,297 --output scan.png
 ```
 
 `--smoke` только читает версию прошивки и не двигает каретку.
+`--raw` отключает tone curves, `--gamma`/`--invert`/`--swap-rb` — диагностика.
+
+GUI:
+
+```powershell
+.\build\hp5400gui.exe
+```
+
+GIMP 2.10 Python-Fu:
+
+```powershell
+.\tools\install_gimp_plugin.ps1
+# перезапустить GIMP → Filters → HP5400 → Scan...
+```
+
+Подробнее: [docs/gui.md](docs/gui.md), [docs/gimp.md](docs/gimp.md).
 
 ## Лицензия
 

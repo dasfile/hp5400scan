@@ -7,6 +7,7 @@
 #include <windows.h>
 
 static volatile LONG g_cancel;
+static HANDLE g_cancel_event;
 
 static BOOL WINAPI ctrl_handler(DWORD type)
 {
@@ -23,14 +24,28 @@ static BOOL WINAPI ctrl_handler(DWORD type)
 void cancel_init(void)
 {
     (void)SetConsoleCtrlHandler(ctrl_handler, TRUE);
+
+    /* Optional cross-process cancel event created by hp5400gui.exe. */
+    g_cancel_event = OpenEventA(EVENT_MODIFY_STATE, FALSE,
+                                "Local\\hp5400scan_cancel");
 }
 
 void cancel_reset(void)
 {
     (void)InterlockedExchange(&g_cancel, 0);
+    if (g_cancel_event) {
+        (void)ResetEvent(g_cancel_event);
+    }
 }
 
 int cancel_requested(void)
 {
-    return g_cancel != 0;
+    if (g_cancel != 0) {
+        return 1;
+    }
+    if (g_cancel_event &&
+        WaitForSingleObject(g_cancel_event, 0) == WAIT_OBJECT_0) {
+        return 1;
+    }
+    return 0;
 }

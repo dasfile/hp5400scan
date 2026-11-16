@@ -22,6 +22,10 @@
 *.dll
 *.exe
 
+# Python
+*.pyc
+__pycache__/
+
 # IDE / editor
 .vscode/
 *.user
