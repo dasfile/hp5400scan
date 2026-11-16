@@ -70,6 +70,7 @@
 
 
 #include "cancel.h"		/* PORT: Ctrl+C handling */
+#include "image_transform.h"	/* PORT: diagnostic color transform */
 #include "hp5400.h"
 #include "hp5400_xfer.h"
 #include "hp5400_internal.h"
@@ -471,7 +472,7 @@ SetDefaultGamma (int iHandle)
   int *buffer = malloc (sizeof (int) * 65536);
   int i;
 
-  for (i = 0; i < 65336; i++)
+  for (i = 0; i < 65536; i++)
     buffer[i] = i;
 
   WriteGammaCalibTable (iHandle, buffer, buffer, buffer);
@@ -823,26 +824,6 @@ DoAverageScan (int iHandle, struct ScanRequest *req, int code,
 }
 
 #ifdef STANDALONE
-static unsigned char g_gamma_lut[256];
-static int g_gamma_ready;
-
-static void
-ensure_gamma_lut (void)
-{
-  int i;
-
-  if (g_gamma_ready)
-    return;
-
-  /* PORT: default display gamma; the raw scanner data is inverted. */
-  for (i = 0; i < 256; i++)
-    {
-      g_gamma_lut[i] =
-	(unsigned char) (pow (i / 255.0, 2.2) * 255.0 + 0.5);
-    }
-  g_gamma_ready = 1;
-}
-
 HP5400_SANE_STATIC
 int
 DoScan (int iHandle, struct ScanRequest *req, const char *filename, int code,
@@ -853,7 +834,7 @@ DoScan (int iHandle, struct ScanRequest *req, const char *filename, int code,
   struct ScanResponse res_temp;
   void *buffer;
 /*  int bpp, planes; */
-  int i, k;
+  int i;
   int lineBytes;
   int canceled = 0;
 
@@ -873,14 +854,14 @@ DoScan (int iHandle, struct ScanRequest *req, const char *filename, int code,
 
   HWParams.iXferHandle = iHandle;
 
-  if (InitScan2 (SCAN_TYPE_NORMAL, req, &HWParams, res, 1, 0x40) != 0)
+  /* PORT: SANE uses 0 for normal scans (scanner corrects colour internally). */
+  if (InitScan2 (SCAN_TYPE_NORMAL, req, &HWParams, res, 0, 0x40) != 0)
     return -1;
 
   fprintf (file, "P%d\n%d %d\n", 6, htonl (res->xsize) / 3,
 	   htons (res->ysize));
   fprintf (file, "%d\n", 255);
 
-  ensure_gamma_lut ();
   lineBytes = htonl (res->xsize);
   buffer = malloc (lineBytes + 1);
   for (i = 0; i < htons (res->ysize); i++)
@@ -888,12 +869,7 @@ DoScan (int iHandle, struct ScanRequest *req, const char *filename, int code,
       unsigned char *pixels = (unsigned char *) buffer;
 
       CircBufferGetLine (iHandle, &HWParams.pipe, buffer);
-
-      /* PORT: this scanner returns inverted 8-bit samples (0 = white). */
-      for (k = 0; k < lineBytes; k++)
-	{
-	  pixels[k] = g_gamma_lut[255 - pixels[k]];
-	}
+      image_transform_apply (pixels, lineBytes);
 
       fwrite (buffer, lineBytes, 1, file);
 
@@ -1094,6 +1070,12 @@ hp5400_scan (int iHandle, TScanParams * params, THWParams * pHWParams,
   req.gamma[1] = htons (100);
   req.gamma[2] = htons (100);
 
+  /* PORT: make sure the lamp is warm; a cold first scan can be almost black. */
+  if (WarmupLamp (iHandle) != 0)
+    {
+      HP5400_DBG (DBG_MSG, "WarmupLamp reported failure, continuing\\n");
+    }
+
   if (Calibrate (iHandle, params->iDpi) != 0)
     return -1;
   SetDefaultGamma (iHandle);
@@ -1133,7 +1115,7 @@ PreviewScan (int iHandle)
   params.iTop = 0;
   params.iWidth = 2552;		/* = 21.61cm * 300dpi */
   params.iHeight = 3510;	/* = 29.72cm * 300dpi */
-  params.iColourOffset = 1;
+  params.iColourOffset = 0;
 
   return hp5400_scan (iHandle, &params, &pHWParams, "output.ppm");
 }

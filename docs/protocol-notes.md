@@ -83,8 +83,9 @@ SilitekIBlizd C3 ScannerV0.86
 
 - `DoScan()` пишет PPM P6.
 - Строки читаются через bulk IN (`0x81`).
-- 8-bit samples приходят **инвертированными**: `0 = white`. В порте
-  добавлена инверсия в `DoScan`.
+- 8-bit samples приходят **положительными** (0 = black); инверсия не нужна.
+- Сырой сигнал тёмный; per-channel tone curves подобраны по VM golden
+  (`golden/papyrus_vm_150.dpi.png`).
 - Управляющие таблицы/калибровка пишутся через bulk OUT (`0x02`)
   и vendor control.
 - Порядок каналов и гамму проверять сравнением с эталоном.

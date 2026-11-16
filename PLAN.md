@@ -1,10 +1,10 @@
 # PLAN.md — hp5400scan: user-space сканер HP ScanJet 5400c / 5470c для Windows 10 x64
 
 > **Лицензия проекта:** GPL-2.0-only (GPLv2).
-> **Статус:** Phase 0–3 завершены; CLI, PPM/PNG и Ctrl+C реализованы.
+> **Статус:** Phase 0–3 завершены; цвет исправлен и сверен с golden; Phase 4 частично; далее GUI/GIMP.
 > **Дата обновления:** 2026-11-16.
-> **Текущая точка:** Phase 4, задача 4.1.
-> **Следующее действие:** улучшить контраст/гамму и проверить 300 dpi color.
+> **Текущая точка:** Phase 5A, WinAPI GUI.
+> **Следующее действие:** вынести scan API и сделать `hp5400gui.exe` на WinAPI C.
 
 ---
 
@@ -37,11 +37,11 @@ Phase 0 — окружение и лицензия      [x] готово
 Phase 1 — USB smoke test            [x] готово, проверено на сканере
 Phase 2 — транспорт и preview       [x] готово (PPM, 644×878)
 Phase 3 — CLI и PNG                 [x] готово (progress минимальный)
-Phase 4 — качество и валидация      [~] в работе
-Phase 5 — опционально (TWAIN/GUI)   [ ] не начато
+Phase 4 — качество и валидация      [~] цвет и 150–600 dpi готовы
+Phase 5 — GUI/GIMP/TWAIN            [~] GUI следующий
 ```
 
-**Следующая конкретная задача:** `4.1` — улучшить контраст/гамму preview и сравнить с эталоном.
+**Следующая конкретная задача:** `5A.1` — вынести scan API и сделать WinAPI GUI.
 
 ---
 
@@ -151,7 +151,7 @@ libusb собирается из исходников **тем же WinLibs GCC*
 | `stihp2k.sys` | x86, «Parallel Port Scanner Driver(EP1284)» |
 | `usbscan.sys` в Win10 x64 | x64, подписан Microsoft, `10.0.19041.1806` |
 | HP UPD | принтерный, `hppscnd.inf` — null scan INF, PID 1005/1105 отсутствуют |
-| Сканер (факт) | `HP Scanjet 5400C Series`, `USB\VID_03F0&PID_1105\CN17H1H037BD` |
+| Сканер (факт) | **HP ScanJet 5470c**, в системе отображается как `HP Scanjet 5400C Series`, `USB\VID_03F0&PID_1105\CN17H1H037BD` |
 | Прошивка (факт) | `SilitekIBlizd C3 ScannerV0.84` |
 | Драйвер (факт) | `WinUSB 6.1.7600.16385`, provider `libwdi`, INF `oem18.inf` |
 | Endpoints (факт) | `0x81` bulk IN, `0x02` bulk OUT, `0x83` interrupt IN |
@@ -750,12 +750,12 @@ cmake -S . -B build -G "MinGW Makefiles" `
 
 **Цель:** стабильные и предсказуемые сканы; понятная диагностика.
 
-- [~] **4.1** Получить эталонный скан в Win2000 VM или Linux+SANE (если доступно) и сравнить (gamma 2.2 уже добавлена; эталон — ещё нет):
+- [x] **4.1** Получить эталонный скан в Win2000 VM или Linux+SANE (если доступно) и сравнить:
   - геометрию (положение краёв, масштаб);
   - порядок цветов (RGB vs BGR);
   - уровни чёрного/белого;
   - ориентацию.
-- [~] **4.2** Проверить режимы (75/150/300 проверены; 600+ — нет):
+- [x] **4.2** Проверить режимы (75/150/300/600 проверены):
   - 75 dpi — preview;
   - 150 dpi;
   - 300 dpi;
@@ -769,7 +769,7 @@ cmake -S . -B build -G "MinGW Makefiles" `
   - маленькое окно;
   - половина страницы;
   - полная страница.
-- [~] **4.5** Замерить время скана и размер файлов; записать в `docs/performance.md` (preview замерен).
+- [x] **4.5** Замерить время скана и размер файлов; записать в `docs/performance.md`.
 - [ ] **4.6** Проверить повторные запуски: 5–10 сканов подряд без перезагрузки сканера.
 - [ ] **4.7** Проверить поведение при ошибках:
   - выдернуть USB во время скана;
@@ -785,7 +785,15 @@ cmake -S . -B build -G "MinGW Makefiles" `
   cmake --build build -j
   ```
 
-**Факт (2026-11-16):** gamma 2.2 в `DoScan`; `preview_gamma.png` 644×878, средняя яркость ~223; 300 dpi color 30×30 мм → 360×354 PNG.
+**Факт (2026-11-16):** цвет исправлен по golden-сканам VM. Инверсия убрана, `iColourOffset=0`, лампа прогревается. Вместо gamma 2.2 — per-channel tone curves, подобранные по VM.
+
+| DPI | utility mean RGB | VM mean RGB |
+|---|---|---|
+| 150 | `188.8 / 162.7 / 134.4` | `192.5 / 164.0 / 132.0` |
+| 300 | `188.9 / 162.8 / 135.0` | `192.6 / 164.1 / 132.5` |
+| 600 | `190.4 / 164.0 / 137.1` | `193.2 / 164.4 / 133.3` |
+
+`--raw` отключает tone curves; `--invert`, `--gamma`, `--swap-rb` — диагностические.
 
 **Done when:**
 
@@ -796,15 +804,28 @@ cmake -S . -B build -G "MinGW Makefiles" `
 
 ---
 
-### Phase 5 — опционально, не входит в v0.1
+### Phase 5 — GUI, GIMP, TWAIN
 
-- [ ] **5.1** TWAIN DS (32/64-bit) как отдельный проект-обёртка над `hp5400scan.exe` или над общей библиотекой.
-- [ ] **5.2** WIA-виртуальный драйвер.
-- [ ] **5.3** GUI.
-- [ ] **5.4** Поддержка ADF / слайд-адаптера, если бэкенд позволяет.
-- [ ] **5.5** Поддержка других моделей hp54xx.
+- [~] **5A.1** Вынести сканирование в `scan_api.c`:
+  - `scan_preview()`, `scan_image()`;
+  - callbacks логов/прогресса;
+  - CLI и GUI используют один код.
+- [ ] **5A.2** Сделать `hp5400gui.exe` на чистом WinAPI C:
+  - `WinMain`, `CreateWindowEx`, `BUTTON`, `COMBOBOX`, `EDIT`, `STATIC`;
+  - без C++, Qt, GTK, Python/Tk;
+  - worker thread + `PostMessage`, отмена через `cancel_requested()`;
+  - профили A4/фото/preview/custom;
+  - `GetSaveFileName`, `ShellExecute` (GIMP/папка).
+- [ ] **5B.1** GIMP Python-Fu plug-in:
+  - `%APPDATA%\GIMP\2.10\plug-ins\hp5400scan.py`;
+  - Python 2.7 (GIMP 2.10);
+  - меню `Filters → HP5400 → Scan...`;
+  - вызов `hp5400scan.exe`, `pdb.gimp_file_load`, `gimp_display_new`.
+- [ ] **5C.1** TWAIN DS (64-bit, опционально) для `File → Create → Scanner/Camera` и NAPS2. Отдельный проект.
+- [ ] **5D.1** WIA-виртуальный драйвер — не планируется.
+- [ ] **5E.1** Поддержка других моделей hp54xx — по запросу.
 
-**Важно:** не начинать Phase 5 до стабильного v0.1. TWAIN/WIA — это отдельная большая работа, и она не нужна для самой утилиты.
+**TPA/плёнка:** вне scope. SANE `hp5400` — flatbed-only; 5470c TPA не поддерживается. Плёнку сканировать в Win2000 VM родным HP-софтом, если это вообще нужно.
 
 ---
 
@@ -1014,7 +1035,7 @@ if (!(Test-Path scan.png)) { throw "no scan.png" }
 
 ## 14. Открытые вопросы
 
-1. ~~Точная модель~~ Ответ: фактически `03F0:1105`, `HP Scanjet 5400C Series`.
+1. ~~Точная модель~~ Ответ: **5470c**; в системе `03F0:1105`, `HP Scanjet 5400C Series`.
 2. ~~Версия прошивки~~ Ответ: `SilitekIBlizd C3 ScannerV0.84`.
 3. Нужны ли 600/1200/2400 dpi или достаточно 300?
 4. Нужен ли режим `lineart`/`gray`?
@@ -1049,8 +1070,14 @@ if (!(Test-Path scan.png)) { throw "no scan.png" }
 - Добавлен `src/image.c`: PPM P6 → PNG, gray, lineart.
 - Проверены PNG color 150 dpi (242×236), gray 75 dpi (65×59) и lineart 75 dpi (65×59).
 - Добавлен Ctrl+C handler; физическая проверка отмены ещё нужна.
-- Добавлена gamma 2.2 после инверсии; preview стал контрастным.
+- Добавлена gamma 2.2 после инверсии; preview стал контрастным (позже отменено).
 - Проверен 300 dpi color: 30×30 мм → 360×354 PNG.
+- Получены golden-сканы VM: `golden/papyrus_vm_150/300/600.dpi.png`.
+- Установлено: сканер отдаёт положительные данные; инверсия была ошибкой.
+- Инверсия/gamma убраны; `iColourOffset=0`; добавлен `WarmupLamp`.
+- Добавлены per-channel tone curves по VM golden; 150/300/600 mean RGB совпадают.
+- Добавлены `--raw`, `--invert`, `--gamma`, `--swap-rb`.
+- TPA/плёнка признана бесперспективной и вынесена из scope.
 
 ---
 

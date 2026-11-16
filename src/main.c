@@ -10,6 +10,7 @@
 #include "hp5400_debug.h"
 #include "hp5400_internal.h"
 #include "image.h"
+#include "image_transform.h"
 #include "log.h"
 #include "usb_win32.h"
 
@@ -27,6 +28,9 @@ typedef struct {
     double y_mm;
     double w_mm;
     double h_mm;
+    double gamma;
+    int invert;
+    int swap_rb;
     const char *output;
 } options_t;
 
@@ -45,6 +49,10 @@ static void usage(const char *argv0)
     printf("  --mode M   color (default), gray, lineart\n");
     printf("  --area     x,y,w,h in millimetres, default 0,0,216,297\n");
     printf("  --output   output file; default scan.png for --scan\n");
+    printf("  --raw      disable tone curves (identity)\n");
+    printf("  --invert   invert 8-bit samples (diagnostic)\n");
+    printf("  --gamma N  custom gamma instead of default curves (1.0 = linear)\n");
+    printf("  --swap-rb  swap red and blue channels (diagnostic)\n");
     printf("  --verbose  informational logging (default)\n");
     printf("  --debug    libusb debug logging\n");
     printf("  --help     show this help\n");
@@ -218,7 +226,7 @@ static int run_scan(const options_t *o)
     params.iTop = MM_TO_UNITS(o->y_mm);
     params.iWidth = MM_TO_UNITS(o->w_mm);
     params.iHeight = MM_TO_UNITS(o->h_mm);
-    params.iColourOffset = 1;
+    params.iColourOffset = 0;
 
     LOG_WARN("scan will move the scanner carriage; keep the power switch reachable");
     cancel_reset();
@@ -262,6 +270,7 @@ int main(int argc, char **argv)
     o.mode = IMAGE_MODE_COLOR;
     o.w_mm = 216.0;
     o.h_mm = 297.0;
+    o.gamma = 0.0; /* use default per-channel curves */
 
     log_set_level(LOG_LEVEL_INFO);
     cancel_init();
@@ -317,6 +326,24 @@ int main(int argc, char **argv)
                 return 1;
             }
             o.output = argv[i];
+        } else if (strcmp(argv[i], "--raw") == 0) {
+            o.gamma = 1.0;
+            o.invert = 0;
+            o.swap_rb = 0;
+        } else if (strcmp(argv[i], "--invert") == 0) {
+            o.invert = 1;
+        } else if (strcmp(argv[i], "--swap-rb") == 0) {
+            o.swap_rb = 1;
+        } else if (strcmp(argv[i], "--gamma") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "--gamma requires a value\n");
+                return 1;
+            }
+            o.gamma = atof(argv[i]);
+            if (o.gamma <= 0.0) {
+                fprintf(stderr, "invalid --gamma: %s\n", argv[i]);
+                return 1;
+            }
         } else {
             fprintf(stderr, "unknown argument: %s\n", argv[i]);
             usage(argv[0]);
@@ -342,6 +369,9 @@ int main(int argc, char **argv)
     if (o.smoke) {
         return run_smoke(o.debug);
     }
+
+    image_transform_set(o.gamma, o.invert, o.swap_rb);
+
     if (o.preview) {
         return run_preview(&o);
     }

@@ -13,7 +13,8 @@ User-space утилита для сканера **HP ScanJet 5400C Series** на
 - Phase 1 — USB smoke test: готово и проверено на сканере.
 - Phase 2 — первый `--preview` 75 dpi: работает; PPM 644×878, требуется улучшение контраста.
 - Phase 3 — CLI (`--scan`, `--dpi`, `--mode`, `--area`, `--output`), PNG и Ctrl+C: готово.
-- Phase 4 — качество: gamma 2.2 и 300 dpi проверены; эталонное сравнение и 600+ dpi — следующие шаги.
+- Phase 4 — качество: цвет исправлен по VM golden, 150/300/600 dpi проверены.
+- Далее — WinAPI GUI (`hp5400gui.exe`) и GIMP Python-Fu plug-in.
 
 Подробный план, текущая точка и инструкции по возврату — в [PLAN.md](PLAN.md).
 

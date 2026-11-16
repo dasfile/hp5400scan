@@ -22,6 +22,7 @@ add_executable(hp5400scan
   src/log.c
   src/cancel.c
   src/image.c
+  src/image_transform.c
   src/usb_win32.c
   src/sane_usb_shim.c
   src/hp5400/hp5400_internal.c
