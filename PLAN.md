@@ -1082,6 +1082,8 @@ if (!(Test-Path scan.png)) { throw "no scan.png" }
 - Добавлен named event `Local\hp5400scan_cancel` для отмены из GUI.
 - Добавлен GIMP 2.10 Python-Fu plug-in: `Filters → HP5400 → Scan...`.
 - GIMP plug-in установлен в профиль и зарегистрирован в `pluginrc`.
+- GUI: live-лог каждые 500 мс, профили A4/Photo/Preview, Smoke, timestamp-output.
+- GUI Cancel проверен: named event доходит до CLI, скан отменяется.
 
 ---
 

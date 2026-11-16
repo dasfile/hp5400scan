@@ -26,7 +26,7 @@ void cancel_init(void)
     (void)SetConsoleCtrlHandler(ctrl_handler, TRUE);
 
     /* Optional cross-process cancel event created by hp5400gui.exe. */
-    g_cancel_event = OpenEventA(EVENT_MODIFY_STATE, FALSE,
+    g_cancel_event = OpenEventA(EVENT_MODIFY_STATE | SYNCHRONIZE, FALSE,
                                 "Local\\hp5400scan_cancel");
 }
 

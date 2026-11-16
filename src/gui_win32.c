@@ -26,6 +26,8 @@
 #define IDC_FOLDER     1010
 #define IDC_LOG        1011
 #define IDC_STATUS     1012
+#define IDC_PROFILE    1013
+#define IDC_SMOKE      1014
 
 #define WM_APP_LOG      (WM_APP + 1)
 #define WM_APP_DONE     (WM_APP + 2)
@@ -35,6 +37,7 @@ static HWND g_dpi;
 static HWND g_mode;
 static HWND g_area;
 static HWND g_output;
+static HWND g_profile;
 static HWND g_log;
 static HWND g_status;
 static HWND g_btn_preview;
@@ -45,6 +48,7 @@ static HFONT g_font;
 static char g_exe[MAX_PATH];
 static char g_exe_dir[MAX_PATH];
 static char g_log_path[MAX_PATH];
+static DWORD g_log_offset;
 static volatile LONG g_busy;
 static HANDLE g_process;
 static HANDLE g_cancel_event;
@@ -137,6 +141,8 @@ static HWND make_control(const char *cls, const char *text, DWORD style,
     return c;
 }
 
+static void make_default_output(char *buf, int size);
+
 static void create_controls(void)
 {
     char out_path[MAX_PATH];
@@ -164,14 +170,25 @@ static void create_controls(void)
                           ES_AUTOHSCROLL | WS_BORDER,
                           465, 13, 120, 24, IDC_AREA);
 
-    make_control("STATIC", "Output:", SS_LEFT, 12, 52, 70, 20, 0);
-    snprintf(out_path, sizeof(out_path), "%s\\scan.png", g_exe_dir);
+    make_control("STATIC", "Profile:", SS_LEFT, 12, 52, 70, 20, 0);
+    g_profile = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
+                             90, 49, 180, 200, IDC_PROFILE);
+    SendMessageA(g_profile, CB_ADDSTRING, 0, (LPARAM)"Custom");
+    SendMessageA(g_profile, CB_ADDSTRING, 0, (LPARAM)"A4 document");
+    SendMessageA(g_profile, CB_ADDSTRING, 0, (LPARAM)"Photo 10x15");
+    SendMessageA(g_profile, CB_ADDSTRING, 0, (LPARAM)"Preview");
+    SendMessageA(g_profile, CB_SETCURSEL, 1, 0);
+
+    make_control("STATIC", "Output:", SS_LEFT, 290, 52, 55, 20, 0);
+    make_default_output(out_path, sizeof(out_path));
     g_output = make_control("EDIT", out_path,
                             ES_AUTOHSCROLL | WS_BORDER,
-                            90, 49, 560, 24, IDC_OUTPUT);
+                            350, 49, 300, 24, IDC_OUTPUT);
     make_control("BUTTON", "Browse...", BS_PUSHBUTTON,
                  660, 48, 88, 26, IDC_BROWSE);
 
+    make_control("BUTTON", "Smoke", BS_PUSHBUTTON,
+                 12, 86, 70, 30, IDC_SMOKE);
     g_btn_preview = make_control("BUTTON", "Preview 75 dpi", BS_PUSHBUTTON,
                                  90, 86, 120, 30, IDC_PREVIEW);
     g_btn_scan = make_control("BUTTON", "Scan", BS_DEFPUSHBUTTON,
@@ -189,25 +206,58 @@ static void create_controls(void)
 
     g_log = make_control("EDIT", "",
                          ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL |
-                             WS_BORDER,
+                             ES_READONLY | WS_BORDER,
                          12, 148, 736, 380, IDC_LOG);
     append_log("hp5400scan GUI ready\r\n");
 }
 
-static void append_log_file(const char *path)
+static void append_log_new(void)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f;
     char buf[4096];
     size_t got;
+    long len;
 
+    if (!g_log_path[0]) {
+        return;
+    }
+
+    f = fopen(g_log_path, "rb");
     if (!f) {
+        return;
+    }
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return;
+    }
+    len = ftell(f);
+    if (len < 0 || (DWORD)len <= g_log_offset) {
+        fclose(f);
+        return;
+    }
+    if (fseek(f, (long)g_log_offset, SEEK_SET) != 0) {
+        fclose(f);
         return;
     }
     while ((got = fread(buf, 1, sizeof(buf) - 1, f)) > 0) {
         buf[got] = '\0';
         append_log(buf);
+        g_log_offset += (DWORD)got;
     }
     fclose(f);
+}
+
+static void make_default_output(char *buf, int size)
+{
+    SYSTEMTIME st;
+    char dir[MAX_PATH];
+
+    GetLocalTime(&st);
+    snprintf(dir, sizeof(dir), "%s\\scans", g_exe_dir);
+    CreateDirectoryA(dir, NULL);
+    snprintf(buf, size, "%s\\scan_%04d%02d%02d_%02d%02d%02d.png",
+             dir, st.wYear, st.wMonth, st.wDay,
+             st.wHour, st.wMinute, st.wSecond);
 }
 
 static DWORD WINAPI wait_thread(LPVOID param)
@@ -223,7 +273,7 @@ static DWORD WINAPI wait_thread(LPVOID param)
     return 0;
 }
 
-static void start_scan(int preview)
+static void start_scan(int kind)
 {
     char dpi[32];
     char area[128];
@@ -251,7 +301,7 @@ static void start_scan(int preview)
     }
     snprintf(mode, sizeof(mode), "%s", modes[mode_index]);
 
-    if (output[0] == '\0') {
+    if (kind != 2 && output[0] == '\0') {
         MessageBoxA(g_hwnd, "Choose an output file first.", "hp5400scan",
                     MB_ICONWARNING);
         InterlockedExchange(&g_busy, 0);
@@ -262,7 +312,12 @@ static void start_scan(int preview)
         ResetEvent(g_cancel_event);
     }
 
-    if (preview) {
+    SetWindowTextA(g_log, "");
+    g_log_offset = 0;
+
+    if (kind == 2) {
+        snprintf(cmd, sizeof(cmd), "\"%s\" --smoke --verbose", find_exe());
+    } else if (kind == 1) {
         snprintf(cmd, sizeof(cmd),
                  "\"%s\" --preview --output \"%s\" --verbose",
                  find_exe(), output);
@@ -273,7 +328,8 @@ static void start_scan(int preview)
                  find_exe(), dpi, mode, area, output);
     }
 
-    append_log("\r\n--- scan started ---\r\n");
+    append_log(kind == 2 ? "\r\n--- smoke started ---\r\n" :
+                           "\r\n--- scan started ---\r\n");
 
     snprintf(g_log_path, sizeof(g_log_path), "%s\\hp5400gui.log", g_exe_dir);
 
@@ -318,7 +374,54 @@ static void start_scan(int preview)
     }
 
     set_busy(1);
-    set_status(preview ? "Previewing..." : "Scanning...");
+    set_status(kind == 2 ? "Smoke test..." :
+               (kind == 1 ? "Previewing..." : "Scanning..."));
+}
+
+static void apply_profile(int index)
+{
+    const char *dpi = NULL;
+    const char *mode = NULL;
+    const char *area = NULL;
+    int pos;
+
+    switch (index) {
+    case 1: /* A4 document */
+        dpi = "300";
+        mode = "color";
+        area = "0,0,216,297";
+        break;
+    case 2: /* Photo 10x15 */
+        dpi = "600";
+        mode = "color";
+        area = "0,0,100,150";
+        break;
+    case 3: /* Preview */
+        dpi = "75";
+        mode = "color";
+        area = "0,0,216,297";
+        break;
+    default:
+        return;
+    }
+
+    if (dpi) {
+        pos = (int)SendMessageA(g_dpi, CB_FINDSTRINGEXACT, (WPARAM)-1,
+                                (LPARAM)dpi);
+        if (pos >= 0) {
+            SendMessageA(g_dpi, CB_SETCURSEL, (WPARAM)pos, 0);
+        }
+    }
+    if (mode) {
+        pos = (int)SendMessageA(g_mode, CB_FINDSTRINGEXACT, (WPARAM)-1,
+                                (LPARAM)mode);
+        if (pos >= 0) {
+            SendMessageA(g_mode, CB_SETCURSEL, (WPARAM)pos, 0);
+        }
+    }
+    if (area) {
+        SetWindowTextA(g_area, area);
+    }
 }
 
 static void choose_output(void)
@@ -378,11 +481,19 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
         create_controls();
         g_cancel_event = CreateEventA(NULL, TRUE, FALSE,
                                       "Local\\hp5400scan_cancel");
+        SetTimer(hwnd, 1, 500, NULL);
         return 0;
 
     case WM_COMMAND:
+        if (LOWORD(wparam) == IDC_PROFILE && HIWORD(wparam) == CBN_SELCHANGE) {
+            apply_profile((int)SendMessageA(g_profile, CB_GETCURSEL, 0, 0));
+            return 0;
+        }
         if (HIWORD(wparam) == BN_CLICKED) {
             switch (LOWORD(wparam)) {
+            case IDC_SMOKE:
+                start_scan(2);
+                break;
             case IDC_PREVIEW:
                 start_scan(1);
                 break;
@@ -390,8 +501,13 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                 start_scan(0);
                 break;
             case IDC_CANCEL:
+                append_log("\r\n[CANCEL] requested\r\n");
                 if (g_cancel_event) {
-                    SetEvent(g_cancel_event);
+                    if (!SetEvent(g_cancel_event)) {
+                        append_log("[CANCEL] SetEvent failed\r\n");
+                    }
+                } else {
+                    append_log("[CANCEL] event handle is NULL\r\n");
                 }
                 set_status("Cancelling...");
                 break;
@@ -419,10 +535,16 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
         return 0;
     }
 
+    case WM_TIMER:
+        if (wparam == 1) {
+            append_log_new();
+        }
+        return 0;
+
     case WM_APP_DONE: {
         int code = (int)wparam;
         char msg[128];
-        append_log_file(g_log_path);
+        append_log_new();
         set_busy(0);
         if (code == 0) {
             set_status("Done");
@@ -443,6 +565,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
         return 0;
 
     case WM_DESTROY:
+        KillTimer(hwnd, 1);
         if (g_cancel_event) {
             CloseHandle(g_cancel_event);
             g_cancel_event = NULL;

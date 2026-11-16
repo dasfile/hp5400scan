@@ -14,7 +14,7 @@ User-space утилита для сканера **HP ScanJet 5400C Series** на
 - Phase 2 — первый `--preview` 75 dpi: работает; цвет исправлен.
 - Phase 3 — CLI (`--scan`, `--dpi`, `--mode`, `--area`, `--output`), PNG и Ctrl+C: готово.
 - Phase 4 — качество: цвет исправлен по VM golden, 150/300/600 dpi проверены.
-- GUI: `hp5400gui.exe` на WinAPI C.
+- GUI: `hp5400gui.exe` на WinAPI C — профили A4/Photo/Preview, Smoke, live-лог, Cancel.
 - GIMP 2.10: Python-Fu plug-in `Filters → HP5400 → Scan...`.
 - Далее — опционально TWAIN DS, error handling и полировка GUI.
 
