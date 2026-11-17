@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Build and package a Windows x64 release zip.
 param(
-    [string]$Version = "0.1.0"
+    [string]$Version = "0.1.0",
+    [switch]$KeepStage
 )
 
 $ErrorActionPreference = 'Stop'
@@ -72,4 +73,14 @@ $Hashes | Set-Content -Encoding ASCII (Join-Path $Stage 'SHA256SUMS.txt')
 
 if (Test-Path $Zip) { Remove-Item -LiteralPath $Zip -Force }
 Compress-Archive -Path (Join-Path $Stage '*') -DestinationPath $Zip -CompressionLevel Optimal
+
+if (-not $KeepStage) {
+    Remove-Item -LiteralPath $Stage -Recurse -Force
+    Remove-Item -LiteralPath $Build -Recurse -Force
+}
+
 Write-Host "Release: $Zip"
+if ($KeepStage) {
+    Write-Host "Staging kept: $Stage"
+    Write-Host "Build kept:   $Build"
+}

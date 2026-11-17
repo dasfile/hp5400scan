@@ -95,6 +95,7 @@ jobs:
 
           if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
           Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+          Remove-Item -LiteralPath $stage -Recurse -Force
 
       - name: Upload release
         uses: softprops/action-gh-release@v2

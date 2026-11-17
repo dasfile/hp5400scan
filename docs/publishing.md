@@ -39,8 +39,10 @@ scanner hp-scanjet sane winusb libusb windows twain gimp
 dist\hp5400scan-v0.1.0-win64.zip
 ```
 
-Скрипт сам пересоздаёт `build-release-pkg\` и `dist\`, поэтому эти каталоги
-не коммитятся — они в `.gitignore`.
+Скрипт собирает проект в `build-release-pkg\`, складывает файлы в staging-каталог
+`dist\hp5400scan-vX.Y.Z-win64\` и после успешной упаковки оставляет в `dist\`
+только zip (флаг `-KeepStage` сохраняет staging и каталог сборки). Оба каталога
+в `.gitignore` и в релиз не попадают.
 
 Проверить:
 
