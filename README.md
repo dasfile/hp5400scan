@@ -86,6 +86,7 @@ CLI:
 
 `--smoke` только читает версию прошивки и не двигает каретку.
 `--doctor` проверяет USB/WinUSB и печатает, что делать (то же делает `diagnose.bat`).
+`--dry-run` печатает итоговые параметры (dpi/mode/area в мм) и выходит, не трогая сканер.
 `--version` печатает версию.
 `--no-color` отключает tone curves и цветовую матрицу (`--raw` — deprecated alias).
 `--gamma`/`--invert`/`--swap-rb` — диагностика.
@@ -93,7 +94,8 @@ CLI:
 `--brightness` / `--contrast` — -100..100.
 Поддерживаются PNG, JPEG и PPM (`.png`, `.jpg`, `.ppm`).
 
-`--area` задаётся в единицах `--area-unit mm|cm|in` (по умолчанию mm):
+`--area` задаётся в единицах `--area-unit mm|cm|in|px` (по умолчанию mm):
+`px` — пиксели итогового скана при текущем `--dpi` (`мм = px * 25.4 / dpi`).
 
 ```powershell
 hp5400scan.exe --scan --dpi 1200 `

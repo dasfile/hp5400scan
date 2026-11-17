@@ -28,6 +28,13 @@ First public release.
 - GIMP 2.10 Python-Fu plug-in (`Filters → HP5400 → Scan...`).
 - GUI: startup `--doctor` check; on failure it shows a dialog and can open
   `docs\install.md`.
+- GUI: parametric selection frame — `Apply`/Enter for exact `x,y,w,h`,
+  `Lock size`, drag/resize, arrow-key nudge, size presets, `Next patch`.
+- GUI: `Units` now defines the unit of the `Area` field and is passed to the
+  CLI as `--area-unit` (previously the combo affected only the rulers and the
+  numbers were always sent as millimetres).
+- CLI: `--area-unit px` (output pixels at `--dpi`) and `--dry-run` for safe
+  parameter checks without moving the scanner.
 - Per-channel tone curves matched against Win2000 VM golden scans
   (150/300/600 mean RGB now matches the VM).
 - Optional `--sharpen` unsharp mask with configurable amount, off by default.

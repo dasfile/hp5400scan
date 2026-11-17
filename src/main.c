@@ -22,6 +22,7 @@ typedef struct {
     int preview;
     int scan;
     int doctor;
+    int dry_run;
     int debug;
     uint16_t vid;
     uint16_t pid;
@@ -60,7 +61,7 @@ static void usage(const char *argv0)
     printf("  --dpi N    scan resolution, default 300\n");
     printf("  --mode M   color (default), gray, lineart\n");
     printf("  --area     x,y,w,h, default 0,0,216,297\n");
-    printf("  --area-unit mm|cm|in, default mm\n");
+    printf("  --area-unit mm|cm|in|px, default mm\n");
     printf("  --output   output file; default scan.png for --scan\n");
     printf("  --no-color disable tone curves and colour matrix (identity)\n");
     printf("  --raw      deprecated alias for --no-color\n");
@@ -71,6 +72,7 @@ static void usage(const char *argv0)
     printf("  --brightness N  -100..100, default 0\n");
     printf("  --contrast N    -100..100, default 0\n");
     printf("  --color-offset N  experimental colour line offset, default 0\n");
+    printf("  --dry-run  print resolved scan parameters and exit (no hardware)\n");
     printf("  --vid/--pid  override USB IDs for --doctor (default 03F0, both PIDs)\n");
     printf("  --verbose  informational logging (default)\n");
     printf("  --debug    libusb debug logging\n");
@@ -231,6 +233,8 @@ int main(int argc, char **argv)
             o.scan = 1;
         } else if (strcmp(argv[i], "--doctor") == 0) {
             o.doctor = 1;
+        } else if (strcmp(argv[i], "--dry-run") == 0) {
+            o.dry_run = 1;
         } else if (strcmp(argv[i], "--version") == 0 ||
                    strcmp(argv[i], "-V") == 0) {
             printf("hp5400scan %s\n", HP5400SCAN_VERSION);
@@ -287,7 +291,7 @@ int main(int argc, char **argv)
             }
         } else if (strcmp(argv[i], "--area-unit") == 0) {
             if (++i >= argc) {
-                fprintf(stderr, "--area-unit requires mm, cm or in\n");
+                fprintf(stderr, "--area-unit requires mm, cm, in or px\n");
                 return 1;
             }
             if (strcmp(argv[i], "mm") == 0) {
@@ -296,6 +300,8 @@ int main(int argc, char **argv)
                 o.area_unit = 1;
             } else if (strcmp(argv[i], "in") == 0) {
                 o.area_unit = 2;
+            } else if (strcmp(argv[i], "px") == 0) {
+                o.area_unit = 3;
             } else {
                 fprintf(stderr, "invalid --area-unit: %s\n", argv[i]);
                 return 1;
@@ -398,11 +404,24 @@ int main(int argc, char **argv)
         o.y_mm *= 25.4;
         o.w_mm *= 25.4;
         o.h_mm *= 25.4;
+    } else if (o.area_unit == 3) { /* output pixels at --dpi -> mm */
+        double mm_per_px = 25.4 / (double)o.dpi;
+        o.x_mm *= mm_per_px;
+        o.y_mm *= mm_per_px;
+        o.w_mm *= mm_per_px;
+        o.h_mm *= mm_per_px;
     }
 
     if (o.w_mm <= 0.0 || o.h_mm <= 0.0 || o.x_mm < 0.0 || o.y_mm < 0.0) {
         fprintf(stderr, "invalid scan area\n");
         return 1;
+    }
+
+    if (o.dry_run) {
+        printf("dry-run: dpi=%d mode=%d area=%.3f,%.3f,%.3f,%.3f mm\n",
+               o.dpi, (int)o.mode,
+               o.x_mm, o.y_mm, o.w_mm, o.h_mm);
+        return 0;
     }
 
     if (o.smoke) {

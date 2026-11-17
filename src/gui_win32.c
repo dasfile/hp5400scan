@@ -11,6 +11,7 @@
 #include <commctrl.h>
 #include <commdlg.h>
 #include <shellapi.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,8 +38,25 @@
 #define IDC_FORMAT     1020
 #define IDC_RESET      1021
 #define IDC_UNITS      1022
+#define IDC_AREAAPPLY  1023
+#define IDC_PRESET     1024
+#define IDC_NEXTPATCH  1025
+#define IDC_LOCKSIZE   1026
 
 #define PREVIEW_RULER  32
+
+#define PAGE_W_MM      216.0
+#define PAGE_H_MM      297.0
+#define PATCH_GAP_MM   5.0
+#define MIN_SEL_MM     0.34
+#define SEL_EDGE_PX    6
+
+#define SEL_HIT_NONE   0
+#define SEL_HIT_LEFT   1
+#define SEL_HIT_RIGHT  2
+#define SEL_HIT_TOP    4
+#define SEL_HIT_BOTTOM 8
+#define SEL_HIT_INSIDE 16
 
 #define WM_APP_LOG      (WM_APP + 1)
 #define WM_APP_DONE     (WM_APP + 2)
@@ -59,6 +77,8 @@ static HWND g_sharpamt;
 static HWND g_nocolor;
 static HWND g_format;
 static HWND g_units;
+static HWND g_preset;
+static HWND g_lock;
 static HWND g_preview;
 static HWND g_log;
 static HWND g_status;
@@ -79,8 +99,11 @@ static int g_prev_w;
 static int g_prev_h;
 static int g_sel_active;
 static int g_sel_valid;
-static POINT g_sel_start;
-static POINT g_sel_end;
+static double g_area_mm[4] = { 0.0, 0.0, PAGE_W_MM, PAGE_H_MM };
+static int g_drag_mode;          /* 0 none, 1 new, 2 move, 3 resize */
+static int g_drag_edges;
+static double g_drag_mm[4];      /* area at drag start */
+static double g_drag_anchor_mm[2];
 static volatile LONG g_busy;
 static HANDLE g_process;
 static HANDLE g_cancel_event;
@@ -180,7 +203,7 @@ static void preview_free(void)
     g_prev_w = 0;
     g_prev_h = 0;
     g_sel_active = 0;
-    g_sel_valid = 0;
+    g_sel_valid = 1;
 }
 
 static int preview_load(const char *path)
@@ -271,47 +294,188 @@ static void preview_dest(HWND hwnd, RECT *r)
     }
 }
 
-static void preview_update_area(void)
+static int current_dpi(void)
 {
-    RECT dest;
-    int x1, y1, x2, y2;
-    int px1, py1, px2, py2;
-    double mm_w = 216.0;
-    double mm_h = 297.0;
+    char text[32];
+    int dpi;
+
+    get_text(g_dpi, text, sizeof(text));
+    dpi = atoi(text);
+    return dpi > 0 ? dpi : 300;
+}
+
+static int current_unit(void)
+{
+    int unit = (int)SendMessageA(g_units, CB_GETCURSEL, 0, 0);
+    if (unit < 0 || unit > 3) {
+        unit = 0;
+    }
+    return unit;
+}
+
+static const char *unit_name(int unit)
+{
+    static const char *names[] = { "mm", "cm", "in", "px" };
+    if (unit < 0 || unit > 3) {
+        unit = 0;
+    }
+    return names[unit];
+}
+
+/* Millimetres in one display unit. */
+static double unit_mm(int unit, int dpi)
+{
+    switch (unit) {
+    case 1: return 10.0;
+    case 2: return 25.4;
+    case 3: return dpi > 0 ? 25.4 / (double)dpi : 25.4 / 300.0;
+    default: return 1.0;
+    }
+}
+
+static void clamp_area(double a[4])
+{
+    if (a[2] < MIN_SEL_MM) a[2] = MIN_SEL_MM;
+    if (a[3] < MIN_SEL_MM) a[3] = MIN_SEL_MM;
+    if (a[2] > PAGE_W_MM) a[2] = PAGE_W_MM;
+    if (a[3] > PAGE_H_MM) a[3] = PAGE_H_MM;
+    if (a[0] < 0.0) a[0] = 0.0;
+    if (a[1] < 0.0) a[1] = 0.0;
+    if (a[0] + a[2] > PAGE_W_MM) {
+        a[0] = PAGE_W_MM - a[2];
+        if (a[0] < 0.0) {
+            a[0] = 0.0;
+            a[2] = PAGE_W_MM;
+        }
+    }
+    if (a[1] + a[3] > PAGE_H_MM) {
+        a[1] = PAGE_H_MM - a[3];
+        if (a[1] < 0.0) {
+            a[1] = 0.0;
+            a[3] = PAGE_H_MM;
+        }
+    }
+}
+
+static void area_to_text(char *buf, size_t size)
+{
+    int unit = current_unit();
+    int dpi = current_dpi();
+    double k = unit_mm(unit, dpi);
+    double v0 = g_area_mm[0] / k;
+    double v1 = g_area_mm[1] / k;
+    double v2 = g_area_mm[2] / k;
+    double v3 = g_area_mm[3] / k;
+
+    switch (unit) {
+    case 1:  /* cm */
+        snprintf(buf, size, "%.2f,%.2f,%.2f,%.2f", v0, v1, v2, v3);
+        break;
+    case 2:  /* inch */
+        snprintf(buf, size, "%.3f,%.3f,%.3f,%.3f", v0, v1, v2, v3);
+        break;
+    case 3:  /* output pixels at the current dpi */
+        snprintf(buf, size, "%.0f,%.0f,%.0f,%.0f", v0, v1, v2, v3);
+        break;
+    default:
+        snprintf(buf, size, "%.1f,%.1f,%.1f,%.1f", v0, v1, v2, v3);
+        break;
+    }
+}
+
+static int text_to_area_mm(const char *text, double out[4])
+{
+    double v[4];
+    double k = unit_mm(current_unit(), current_dpi());
+
+    if (sscanf(text, "%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3]) != 4) {
+        return -1;
+    }
+    for (int i = 0; i < 4; ++i) {
+        out[i] = v[i] * k;
+    }
+    if (out[2] <= 0.0 || out[3] <= 0.0) {
+        return -1;
+    }
+    return 0;
+}
+
+static void update_area_status(void)
+{
+    char text[192];
+    int dpi = current_dpi();
+    double px_w = g_area_mm[2] * dpi / 25.4;
+    double px_h = g_area_mm[3] * dpi / 25.4;
+
+    snprintf(text, sizeof(text),
+             "Area: %.1f,%.1f,%.1f,%.1f mm | %.0fx%.0f px @ %d dpi",
+             g_area_mm[0], g_area_mm[1], g_area_mm[2], g_area_mm[3],
+             px_w, px_h, dpi);
+    set_status(text);
+}
+
+static void set_area_mm(const double a[4])
+{
     char text[128];
 
-    if (!g_sel_valid || !g_prev_rgb) {
+    memcpy(g_area_mm, a, sizeof(g_area_mm));
+    clamp_area(g_area_mm);
+    g_sel_valid = 1;
+    area_to_text(text, sizeof(text));
+    SetWindowTextA(g_area, text);
+    update_area_status();
+    if (g_preview) {
+        InvalidateRect(g_preview, NULL, FALSE);
+    }
+}
+
+static void preview_sel_rect(RECT *r)
+{
+    RECT dest;
+
+    r->left = r->top = r->right = r->bottom = 0;
+    if (!g_preview || !g_prev_rgb) {
         return;
     }
     preview_dest(g_preview, &dest);
     if (IsRectEmpty(&dest)) {
         return;
     }
-    x1 = g_sel_start.x < g_sel_end.x ? g_sel_start.x : g_sel_end.x;
-    x2 = g_sel_start.x < g_sel_end.x ? g_sel_end.x : g_sel_start.x;
-    y1 = g_sel_start.y < g_sel_end.y ? g_sel_start.y : g_sel_end.y;
-    y2 = g_sel_start.y < g_sel_end.y ? g_sel_end.y : g_sel_start.y;
+    r->left = dest.left + (int)lround(g_area_mm[0] / PAGE_W_MM *
+                                     (dest.right - dest.left));
+    r->top = dest.top + (int)lround(g_area_mm[1] / PAGE_H_MM *
+                                    (dest.bottom - dest.top));
+    r->right = dest.left + (int)lround((g_area_mm[0] + g_area_mm[2]) /
+                                       PAGE_W_MM * (dest.right - dest.left));
+    r->bottom = dest.top + (int)lround((g_area_mm[1] + g_area_mm[3]) /
+                                       PAGE_H_MM * (dest.bottom - dest.top));
+}
 
-    if (x1 < dest.left) x1 = dest.left;
-    if (y1 < dest.top) y1 = dest.top;
-    if (x2 > dest.right) x2 = dest.right;
-    if (y2 > dest.bottom) y2 = dest.bottom;
-    if (x2 - x1 < 2 || y2 - y1 < 2) {
+static void apply_area_text(void)
+{
+    char text[128];
+    double mm[4];
+
+    get_text(g_area, text, sizeof(text));
+    if (text_to_area_mm(text, mm) != 0) {
+        MessageBoxA(g_hwnd, "Area must be x,y,w,h with positive w and h.",
+                    "hp5400scan", MB_ICONWARNING);
         return;
     }
+    set_area_mm(mm);
+}
 
-    px1 = (x1 - dest.left) * g_prev_w / (dest.right - dest.left);
-    px2 = (x2 - dest.left) * g_prev_w / (dest.right - dest.left);
-    py1 = (y1 - dest.top) * g_prev_h / (dest.bottom - dest.top);
-    py2 = (y2 - dest.top) * g_prev_h / (dest.bottom - dest.top);
-
-    snprintf(text, sizeof(text), "%.1f,%.1f,%.1f,%.1f",
-             px1 * mm_w / g_prev_w,
-             py1 * mm_h / g_prev_h,
-             (px2 - px1) * mm_w / g_prev_w,
-             (py2 - py1) * mm_h / g_prev_h);
-    SetWindowTextA(g_area, text);
-    set_status("Area selected from preview");
+static LRESULT CALLBACK area_edit_proc(HWND hwnd, UINT msg, WPARAM wparam,
+                                       LPARAM lparam, UINT_PTR id,
+                                       DWORD_PTR ref)
+{
+    (void)id;
+    (void)ref;
+    if (msg == WM_KEYDOWN && wparam == VK_RETURN) {
+        apply_area_text();
+        return 0;
+    }
+    return DefSubclassProc(hwnd, msg, wparam, lparam);
 }
 
 static void draw_rulers(HDC hdc, const RECT *client, const RECT *dest)
@@ -404,12 +568,97 @@ static void draw_rulers(HDC hdc, const RECT *client, const RECT *dest)
     DeleteObject(pen);
 }
 
-static void selection_rect(POINT a, POINT b, RECT *r)
+static void point_to_mm(POINT pt, double *x, double *y)
 {
-    r->left = a.x < b.x ? a.x : b.x;
-    r->right = a.x < b.x ? b.x : a.x;
-    r->top = a.y < b.y ? a.y : b.y;
-    r->bottom = a.y < b.y ? b.y : a.y;
+    RECT dest;
+
+    *x = 0.0;
+    *y = 0.0;
+    preview_dest(g_preview, &dest);
+    if (IsRectEmpty(&dest)) {
+        return;
+    }
+    *x = (double)(pt.x - dest.left) / (dest.right - dest.left) * PAGE_W_MM;
+    *y = (double)(pt.y - dest.top) / (dest.bottom - dest.top) * PAGE_H_MM;
+    if (*x < 0.0) *x = 0.0;
+    if (*y < 0.0) *y = 0.0;
+    if (*x > PAGE_W_MM) *x = PAGE_W_MM;
+    if (*y > PAGE_H_MM) *y = PAGE_H_MM;
+}
+
+static int sel_hit_test(POINT pt)
+{
+    RECT r;
+    int hit = 0;
+
+    if (!g_sel_valid) {
+        return SEL_HIT_NONE;
+    }
+    preview_sel_rect(&r);
+    if (IsRectEmpty(&r)) {
+        return SEL_HIT_NONE;
+    }
+    if (pt.x < r.left - SEL_EDGE_PX || pt.x > r.right + SEL_EDGE_PX ||
+        pt.y < r.top - SEL_EDGE_PX || pt.y > r.bottom + SEL_EDGE_PX) {
+        return SEL_HIT_NONE;
+    }
+    if (abs(pt.x - r.left) <= SEL_EDGE_PX) hit |= SEL_HIT_LEFT;
+    if (abs(pt.x - r.right) <= SEL_EDGE_PX) hit |= SEL_HIT_RIGHT;
+    if (abs(pt.y - r.top) <= SEL_EDGE_PX) hit |= SEL_HIT_TOP;
+    if (abs(pt.y - r.bottom) <= SEL_EDGE_PX) hit |= SEL_HIT_BOTTOM;
+    if (hit == 0 && pt.x > r.left && pt.x < r.right &&
+        pt.y > r.top && pt.y < r.bottom) {
+        hit = SEL_HIT_INSIDE;
+    }
+    return hit;
+}
+
+static int lock_size(void)
+{
+    return SendMessageA(g_lock, BM_GETCHECK, 0, 0) == BST_CHECKED;
+}
+
+static void drag_update(POINT pt)
+{
+    double mx, my;
+    double a[4];
+
+    point_to_mm(pt, &mx, &my);
+    memcpy(a, g_drag_mm, sizeof(a));
+
+    if (g_drag_mode == 1) { /* new rectangle from anchor */
+        a[0] = mx < g_drag_anchor_mm[0] ? mx : g_drag_anchor_mm[0];
+        a[1] = my < g_drag_anchor_mm[1] ? my : g_drag_anchor_mm[1];
+        a[2] = fabs(mx - g_drag_anchor_mm[0]);
+        a[3] = fabs(my - g_drag_anchor_mm[1]);
+    } else if (g_drag_mode == 2) { /* move */
+        a[0] = g_drag_mm[0] + (mx - g_drag_anchor_mm[0]);
+        a[1] = g_drag_mm[1] + (my - g_drag_anchor_mm[1]);
+    } else if (g_drag_mode == 3) { /* resize */
+        double right = g_drag_mm[0] + g_drag_mm[2];
+        double bottom = g_drag_mm[1] + g_drag_mm[3];
+
+        if (g_drag_edges & SEL_HIT_LEFT) {
+            a[0] = mx;
+            a[2] = right - mx;
+        } else if (g_drag_edges & SEL_HIT_RIGHT) {
+            a[2] = mx - g_drag_mm[0];
+        }
+        if (g_drag_edges & SEL_HIT_TOP) {
+            a[1] = my;
+            a[3] = bottom - my;
+        } else if (g_drag_edges & SEL_HIT_BOTTOM) {
+            a[3] = my - g_drag_mm[1];
+        }
+    }
+
+    clamp_area(a);
+    memcpy(g_area_mm, a, sizeof(g_area_mm));
+    g_sel_valid = 1;
+    update_area_status();
+    if (g_preview) {
+        InvalidateRect(g_preview, NULL, FALSE);
+    }
 }
 
 static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
@@ -468,13 +717,17 @@ static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
 
         draw_rulers(mem, &client, &dest);
 
-        if (g_sel_active || g_sel_valid) {
-            HPEN pen = CreatePen(PS_DOT, 1, RGB(220, 0, 0));
-            HPEN old_pen = (HPEN)SelectObject(mem, pen);
-            HBRUSH old_brush =
-                (HBRUSH)SelectObject(mem, GetStockObject(NULL_BRUSH));
-            Rectangle(mem, g_sel_start.x, g_sel_start.y,
-                      g_sel_end.x, g_sel_end.y);
+        if ((g_sel_active || g_sel_valid) && g_prev_rgb) {
+            RECT sel;
+            HPEN pen;
+            HPEN old_pen;
+            HBRUSH old_brush;
+
+            preview_sel_rect(&sel);
+            pen = CreatePen(PS_DOT, 1, RGB(220, 0, 0));
+            old_pen = (HPEN)SelectObject(mem, pen);
+            old_brush = (HBRUSH)SelectObject(mem, GetStockObject(NULL_BRUSH));
+            Rectangle(mem, sel.left, sel.top, sel.right, sel.bottom);
             SelectObject(mem, old_brush);
             SelectObject(mem, old_pen);
             DeleteObject(pen);
@@ -493,64 +746,144 @@ static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
         return 0;
     }
 
+    case WM_GETDLGCODE:
+        return DLGC_WANTARROWS;
+
     case WM_LBUTTONDOWN: {
         RECT dest;
-        RECT old_sel;
-        int had_old;
         POINT pt = { GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
+        int hit;
+        double mx, my;
+
+        SetFocus(hwnd);
         preview_dest(hwnd, &dest);
-        if (g_prev_rgb && PtInRect(&dest, pt)) {
-            had_old = (g_sel_active || g_sel_valid);
-            if (had_old) {
-                selection_rect(g_sel_start, g_sel_end, &old_sel);
-            }
-            g_sel_active = 1;
-            g_sel_valid = 1;
-            g_sel_start = pt;
-            g_sel_end = pt;
-            SetCapture(hwnd);
-            if (had_old) {
-                InvalidateRect(hwnd, &old_sel, FALSE);
-            }
+        if (!g_prev_rgb || !PtInRect(&dest, pt)) {
+            return 0;
         }
+
+        point_to_mm(pt, &mx, &my);
+        hit = sel_hit_test(pt);
+        memcpy(g_drag_mm, g_area_mm, sizeof(g_drag_mm));
+        g_drag_anchor_mm[0] = mx;
+        g_drag_anchor_mm[1] = my;
+        g_drag_edges = hit;
+
+        if (hit == SEL_HIT_INSIDE || (hit != SEL_HIT_NONE && lock_size())) {
+            g_drag_mode = 2;              /* move */
+        } else if (hit != SEL_HIT_NONE) {
+            g_drag_mode = 3;              /* resize */
+        } else if (lock_size()) {
+            double a[4];
+            a[0] = mx - g_area_mm[2] / 2.0;
+            a[1] = my - g_area_mm[3] / 2.0;
+            a[2] = g_area_mm[2];
+            a[3] = g_area_mm[3];
+            clamp_area(a);
+            memcpy(g_drag_mm, a, sizeof(g_drag_mm));
+            memcpy(g_area_mm, a, sizeof(g_area_mm));
+            g_drag_mode = 2;              /* move the fixed-size rectangle */
+        } else {
+            g_drag_mode = 1;              /* new rectangle */
+            g_drag_mm[0] = mx;
+            g_drag_mm[1] = my;
+            g_drag_mm[2] = 0.0;
+            g_drag_mm[3] = 0.0;
+        }
+
+        g_sel_valid = 1;
+        g_sel_active = 1;
+        SetCapture(hwnd);
+        InvalidateRect(hwnd, NULL, FALSE);
         return 0;
     }
 
     case WM_MOUSEMOVE:
         if (g_sel_active) {
-            RECT old_sel;
-            RECT new_sel;
-            RECT dirty;
-            selection_rect(g_sel_start, g_sel_end, &old_sel);
-            g_sel_end.x = GET_X_LPARAM(lparam);
-            g_sel_end.y = GET_Y_LPARAM(lparam);
-            selection_rect(g_sel_start, g_sel_end, &new_sel);
-            UnionRect(&dirty, &old_sel, &new_sel);
-            InvalidateRect(hwnd, &dirty, FALSE);
+            POINT pt = { GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
+            drag_update(pt);
         }
         return 0;
 
     case WM_LBUTTONUP:
         if (g_sel_active) {
-            RECT old_sel;
-            RECT new_sel;
-            RECT dirty;
-            selection_rect(g_sel_start, g_sel_end, &old_sel);
-            g_sel_end.x = GET_X_LPARAM(lparam);
-            g_sel_end.y = GET_Y_LPARAM(lparam);
-            selection_rect(g_sel_start, g_sel_end, &new_sel);
-            UnionRect(&dirty, &old_sel, &new_sel);
+            POINT pt = { GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
+            char text[128];
+
+            drag_update(pt);
             g_sel_active = 0;
             ReleaseCapture();
-            g_sel_valid = 1;
-            preview_update_area();
-            InvalidateRect(hwnd, &dirty, FALSE);
+            area_to_text(text, sizeof(text));
+            SetWindowTextA(g_area, text);
+            update_area_status();
+            InvalidateRect(hwnd, NULL, FALSE);
         }
         return 0;
 
-    case WM_SETCURSOR:
-        SetCursor(LoadCursorA(NULL, IDC_CROSS));
+    case WM_KEYDOWN: {
+        double step;
+        double a[4];
+        int dpi = current_dpi();
+
+        if (!g_sel_valid) {
+            return 0;
+        }
+        step = unit_mm(current_unit(), dpi) *
+               ((GetKeyState(VK_SHIFT) & 0x8000) ? 10.0 : 1.0);
+        memcpy(a, g_area_mm, sizeof(a));
+
+        if (wparam == VK_ESCAPE) {
+            g_sel_valid = 0;
+            InvalidateRect(hwnd, NULL, FALSE);
+            return 0;
+        }
+        if (wparam == VK_RETURN) {
+            apply_area_text();
+            return 0;
+        }
+        if (wparam == VK_HOME) {
+            a[0] = 0.0;
+            a[1] = 0.0;
+        } else if (wparam == VK_LEFT) {
+            a[0] -= step;
+        } else if (wparam == VK_RIGHT) {
+            a[0] += step;
+        } else if (wparam == VK_UP) {
+            a[1] -= step;
+        } else if (wparam == VK_DOWN) {
+            a[1] += step;
+        } else {
+            return 0;
+        }
+
+        clamp_area(a);
+        set_area_mm(a);
+        return 0;
+    }
+
+    case WM_SETCURSOR: {
+        POINT pt;
+        int hit;
+
+        GetCursorPos(&pt);
+        ScreenToClient(hwnd, &pt);
+        hit = sel_hit_test(pt);
+
+        if (hit == SEL_HIT_INSIDE || (hit != SEL_HIT_NONE && lock_size())) {
+            SetCursor(LoadCursorA(NULL, IDC_SIZEALL));
+        } else if ((hit & (SEL_HIT_LEFT | SEL_HIT_RIGHT)) &&
+                   (hit & (SEL_HIT_TOP | SEL_HIT_BOTTOM))) {
+            int nwse = ((hit & SEL_HIT_LEFT) && (hit & SEL_HIT_TOP)) ||
+                       ((hit & SEL_HIT_RIGHT) && (hit & SEL_HIT_BOTTOM));
+            SetCursor(LoadCursorA(NULL, nwse ? IDC_SIZENWSE : IDC_SIZENESW));
+        } else if (hit & (SEL_HIT_LEFT | SEL_HIT_RIGHT)) {
+            SetCursor(LoadCursorA(NULL, IDC_SIZEWE));
+        } else if (hit & (SEL_HIT_TOP | SEL_HIT_BOTTOM)) {
+            SetCursor(LoadCursorA(NULL, IDC_SIZENS));
+        } else {
+            SetCursor(LoadCursorA(NULL, IDC_CROSS));
+        }
         return TRUE;
+    }
 
     default:
         return DefWindowProcA(hwnd, msg, wparam, lparam);
@@ -581,10 +914,25 @@ static void create_controls(void)
     SendMessageA(g_mode, CB_ADDSTRING, 0, (LPARAM)"lineart");
     SendMessageA(g_mode, CB_SETCURSEL, 0, 0);
 
-    make_control("STATIC", "Area mm:", SS_LEFT, 400, 16, 60, 20, 0);
+    make_control("STATIC", "Area:", SS_LEFT, 400, 16, 50, 20, 0);
     g_area = make_control("EDIT", "0,0,216,297",
                           ES_AUTOHSCROLL | WS_BORDER,
                           465, 13, 120, 24, IDC_AREA);
+    SetWindowSubclass(g_area, area_edit_proc, 1, 0);
+    make_control("BUTTON", "Apply", BS_PUSHBUTTON,
+                 592, 13, 52, 24, IDC_AREAAPPLY);
+    g_lock = make_control("BUTTON", "Lock size", BS_AUTOCHECKBOX,
+                          650, 13, 90, 24, IDC_LOCKSIZE);
+    g_preset = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
+                            748, 12, 130, 220, IDC_PRESET);
+    SendMessageA(g_preset, CB_ADDSTRING, 0, (LPARAM)"Custom");
+    SendMessageA(g_preset, CB_ADDSTRING, 0, (LPARAM)"20x20 mm");
+    SendMessageA(g_preset, CB_ADDSTRING, 0, (LPARAM)"50x50 mm");
+    SendMessageA(g_preset, CB_ADDSTRING, 0, (LPARAM)"100x150 mm");
+    SendMessageA(g_preset, CB_ADDSTRING, 0, (LPARAM)"A4");
+    SendMessageA(g_preset, CB_SETCURSEL, 0, 0);
+    make_control("BUTTON", "Next patch", BS_PUSHBUTTON,
+                 886, 13, 104, 24, IDC_NEXTPATCH);
 
     make_control("STATIC", "Profile:", SS_LEFT, 12, 52, 70, 20, 0);
     g_profile = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
@@ -647,7 +995,7 @@ static void create_controls(void)
     SendMessageA(g_units, CB_ADDSTRING, 0, (LPARAM)"cm");
     SendMessageA(g_units, CB_ADDSTRING, 0, (LPARAM)"in");
     SendMessageA(g_units, CB_ADDSTRING, 0, (LPARAM)"px");
-    SendMessageA(g_units, CB_SETCURSEL, 1, 0);
+    SendMessageA(g_units, CB_SETCURSEL, 0, 0);
 
     g_log = make_control("EDIT", "",
                          ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL |
@@ -803,6 +1151,16 @@ static void start_scan(int kind)
         return;
     }
 
+    if (kind == 0) {
+        double check[4];
+        if (text_to_area_mm(area, check) != 0) {
+            MessageBoxA(g_hwnd, "Area must be x,y,w,h with positive w and h.",
+                        "hp5400scan", MB_ICONWARNING);
+            InterlockedExchange(&g_busy, 0);
+            return;
+        }
+    }
+
     g_last_kind = kind;
 
     if (g_cancel_event) {
@@ -839,8 +1197,9 @@ static void start_scan(int kind)
         } else {
             snprintf(cmd, sizeof(cmd),
                      "\"%s\" --scan --dpi %s --mode %s --area %s "
-                     "--output \"%s\" --verbose%s%s",
-                     find_exe(), dpi, mode, area, output, sharp, nocolor);
+                     "--area-unit %s --output \"%s\" --verbose%s%s",
+                     find_exe(), dpi, mode, area,
+                     unit_name(current_unit()), output, sharp, nocolor);
         }
     }
 
@@ -903,24 +1262,31 @@ static void apply_profile(int index)
 {
     const char *dpi = NULL;
     const char *mode = NULL;
-    const char *area = NULL;
+    double area_mm[4] = { 0.0, 0.0, PAGE_W_MM, PAGE_H_MM };
+    int have_area = 0;
     int pos;
 
     switch (index) {
     case 1: /* A4 document */
         dpi = "300";
         mode = "color";
-        area = "0,0,216,297";
+        area_mm[2] = 216.0;
+        area_mm[3] = 297.0;
+        have_area = 1;
         break;
     case 2: /* Photo 10x15 */
         dpi = "600";
         mode = "color";
-        area = "0,0,100,150";
+        area_mm[2] = 100.0;
+        area_mm[3] = 150.0;
+        have_area = 1;
         break;
     case 3: /* Preview */
         dpi = "75";
         mode = "color";
-        area = "0,0,216,297";
+        area_mm[2] = 216.0;
+        area_mm[3] = 297.0;
+        have_area = 1;
         break;
     default:
         return;
@@ -940,8 +1306,8 @@ static void apply_profile(int index)
             SendMessageA(g_mode, CB_SETCURSEL, (WPARAM)pos, 0);
         }
     }
-    if (area) {
-        SetWindowTextA(g_area, area);
+    if (have_area) {
+        set_area_mm(area_mm);
     }
 }
 
@@ -1086,8 +1452,48 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
             apply_profile((int)SendMessageA(g_profile, CB_GETCURSEL, 0, 0));
             return 0;
         }
+        if (LOWORD(wparam) == IDC_DPI && HIWORD(wparam) == CBN_SELCHANGE) {
+            char text[128];
+            double mm[4];
+
+            /* In px mode the numbers mean output pixels at the new dpi. */
+            get_text(g_area, text, sizeof(text));
+            if (text_to_area_mm(text, mm) == 0) {
+                set_area_mm(mm);
+            } else {
+                update_area_status();
+            }
+            return 0;
+        }
         if (LOWORD(wparam) == IDC_UNITS && HIWORD(wparam) == CBN_SELCHANGE) {
-            InvalidateRect(g_preview, NULL, TRUE);
+            char text[128];
+            double mm[4];
+
+            /* Numbers stay as typed; only their unit changes. */
+            get_text(g_area, text, sizeof(text));
+            if (text_to_area_mm(text, mm) == 0) {
+                set_area_mm(mm);
+            } else {
+                InvalidateRect(g_preview, NULL, TRUE);
+            }
+            return 0;
+        }
+        if (LOWORD(wparam) == IDC_PRESET && HIWORD(wparam) == CBN_SELCHANGE) {
+            static const double sizes[5][2] = {
+                { 0.0, 0.0 },
+                { 20.0, 20.0 },
+                { 50.0, 50.0 },
+                { 100.0, 150.0 },
+                { PAGE_W_MM, PAGE_H_MM }
+            };
+            int idx = (int)SendMessageA(g_preset, CB_GETCURSEL, 0, 0);
+            if (idx > 0 && idx < 5) {
+                double a[4];
+                memcpy(a, g_area_mm, sizeof(a));
+                a[2] = sizes[idx][0];
+                a[3] = sizes[idx][1];
+                set_area_mm(a);
+            }
             return 0;
         }
         if (HIWORD(wparam) == BN_CLICKED) {
@@ -1121,19 +1527,41 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
             case IDC_FOLDER:
                 open_output(0);
                 break;
-            case IDC_FULLPAGE:
-                SetWindowTextA(g_area, "0,0,216,297");
-                g_sel_active = 0;
-                g_sel_valid = 0;
-                InvalidateRect(g_preview, NULL, TRUE);
-                set_status("Full page selected");
+            case IDC_FULLPAGE: {
+                double a[4] = { 0.0, 0.0, PAGE_W_MM, PAGE_H_MM };
+                set_area_mm(a);
+                SendMessageA(g_preset, CB_SETCURSEL, 4, 0);
                 break;
+            }
             case IDC_CLEAR:
                 g_sel_active = 0;
                 g_sel_valid = 0;
                 InvalidateRect(g_preview, NULL, TRUE);
                 set_status("Selection cleared");
                 break;
+            case IDC_AREAAPPLY:
+                apply_area_text();
+                break;
+            case IDC_LOCKSIZE:
+                append_log(SendMessageA(g_lock, BM_GETCHECK, 0, 0) == BST_CHECKED
+                               ? "[LOCK] size locked\r\n"
+                               : "[LOCK] size unlocked\r\n");
+                break;
+            case IDC_NEXTPATCH: {
+                double a[4];
+                memcpy(a, g_area_mm, sizeof(a));
+                a[0] += a[2] + PATCH_GAP_MM;
+                if (a[0] + a[2] > PAGE_W_MM) {
+                    a[0] = 0.0;
+                    a[1] += a[3] + PATCH_GAP_MM;
+                    if (a[1] + a[3] > PAGE_H_MM) {
+                        a[0] = 0.0;
+                        a[1] = 0.0;
+                    }
+                }
+                set_area_mm(a);
+                break;
+            }
             case IDC_RESET: {
                 char out_path[MAX_PATH + 32];
                 int pos;
@@ -1147,17 +1575,20 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                                         (LPARAM)"PNG");
                 if (pos >= 0) SendMessageA(g_format, CB_SETCURSEL, (WPARAM)pos, 0);
                 SendMessageA(g_profile, CB_SETCURSEL, 1, 0);
-                SendMessageA(g_units, CB_SETCURSEL, 1, 0);
-                SetWindowTextA(g_area, "0,0,216,297");
+                SendMessageA(g_units, CB_SETCURSEL, 0, 0);
+                SendMessageA(g_preset, CB_SETCURSEL, 0, 0);
+                SendMessageA(g_lock, BM_SETCHECK, BST_UNCHECKED, 0);
+                {
+                    double a[4] = { 0.0, 0.0, PAGE_W_MM, PAGE_H_MM };
+                    set_area_mm(a);
+                }
                 SetWindowTextA(g_sharpamt, "50");
                 SendMessageA(g_sharpen, BM_SETCHECK, BST_UNCHECKED, 0);
                 SendMessageA(g_nocolor, BM_SETCHECK, BST_UNCHECKED, 0);
                 make_default_output(out_path, sizeof(out_path));
                 SetWindowTextA(g_output, out_path);
-                g_sel_active = 0;
-                g_sel_valid = 0;
-                InvalidateRect(g_preview, NULL, TRUE);
-                set_status("Settings reset");
+                append_log("[RESET] settings reset\r\n");
+                update_area_status();
                 break;
             }
             default:
