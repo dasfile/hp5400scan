@@ -255,10 +255,14 @@ static void preview_dest(HWND hwnd, RECT *r)
     if ((double)ch / 297.0 < scale) {
         scale = (double)ch / 297.0;
     }
-    r->right = (LONG)(216.0 * scale);
-    r->bottom = (LONG)(297.0 * scale);
-    r->left = PREVIEW_RULER + (cw - r->right) / 2;
-    r->top = PREVIEW_RULER + (ch - r->bottom) / 2;
+    {
+        int img_w = (int)(216.0 * scale);
+        int img_h = (int)(297.0 * scale);
+        r->left = PREVIEW_RULER + (cw - img_w) / 2;
+        r->top = PREVIEW_RULER + (ch - img_h) / 2;
+        r->right = r->left + img_w;
+        r->bottom = r->top + img_h;
+    }
 }
 
 static void preview_update_area(void)

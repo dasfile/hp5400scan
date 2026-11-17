@@ -31,6 +31,7 @@ First public release.
 - GUI preview: page aspect, vertical orientation fix, area selection.
 - GUI preview: RGB→BGR conversion for 24-bit DIB, so colours are correct.
 - GUI: resizable layout, rulers in mm/cm/in/px, Units selector.
+- Preview geometry: fixed X-axis compression (absolute right/bottom in preview_dest).
 - Documentation, GPLv2 licensing and third-party notices.
 
 ### Fixed
