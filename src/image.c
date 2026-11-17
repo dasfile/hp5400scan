@@ -12,8 +12,62 @@
 
 #include "log.h"
 
+static void unsharp_rgb(unsigned char *rgb, int width, int height, int amount)
+{
+    unsigned char *blur;
+    int x, y, c;
+
+    if (amount <= 0) {
+        return;
+    }
+    if (amount > 200) {
+        amount = 200;
+    }
+
+    blur = (unsigned char *)malloc((size_t)width * (size_t)height * 3u);
+    if (!blur) {
+        return;
+    }
+
+    for (y = 0; y < height; ++y) {
+        for (x = 0; x < width; ++x) {
+            int sx, sy, n = 0;
+            int sum[3] = { 0, 0, 0 };
+            for (sy = y - 1; sy <= y + 1; ++sy) {
+                if (sy < 0 || sy >= height) {
+                    continue;
+                }
+                for (sx = x - 1; sx <= x + 1; ++sx) {
+                    if (sx < 0 || sx >= width) {
+                        continue;
+                    }
+                    for (c = 0; c < 3; ++c) {
+                        sum[c] += rgb[((size_t)sy * width + sx) * 3u + c];
+                    }
+                    ++n;
+                }
+            }
+            for (c = 0; c < 3; ++c) {
+                blur[((size_t)y * width + x) * 3u + c] =
+                    (unsigned char)(sum[c] / n);
+            }
+        }
+    }
+
+    for (size_t i = 0; i < (size_t)width * (size_t)height * 3u; ++i) {
+        int v = (int)rgb[i] + ((int)rgb[i] - (int)blur[i]) * amount / 100;
+        if (v < 0) {
+            v = 0;
+        } else if (v > 255) {
+            v = 255;
+        }
+        rgb[i] = (unsigned char)v;
+    }
+    free(blur);
+}
+
 int image_convert_ppm(const char *in_path, const char *out_path,
-                      image_mode_t mode)
+                      image_mode_t mode, int sharpen)
 {
     FILE *f;
     char magic[3] = {0};
@@ -55,6 +109,10 @@ int image_convert_ppm(const char *in_path, const char *out_path,
         return -1;
     }
     fclose(f);
+
+    if (sharpen > 0) {
+        unsharp_rgb(rgb, width, height, sharpen);
+    }
 
     if (mode == IMAGE_MODE_COLOR) {
         if (!stbi_write_png(out_path, width, height, 3, rgb, width * 3)) {

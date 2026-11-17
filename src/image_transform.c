@@ -16,9 +16,9 @@ typedef struct {
 } channel_curve_t;
 
 static const channel_curve_t g_default_curves[3] = {
-    { 0.290, 377.58, -94.72 },  /* R */
-    { 0.310, 343.62, -71.35 },  /* G */
-    { 0.380, 336.65, -54.85 }   /* B */
+    { 0.260, 375.54, -93.96 },  /* R: slightly brighter highlights */
+    { 0.290, 343.22, -73.39 },  /* G */
+    { 0.375, 323.00, -48.66 }   /* B: less blue in midtones */
 };
 
 static double g_gamma;  /* 0 = default curves, 1 = identity, other = custom */

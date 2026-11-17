@@ -21,7 +21,9 @@ First public release.
   - Smoke, Preview, Scan, Cancel;
   - live log, timestamped output, Open in GIMP, Open folder.
 - GIMP 2.10 Python-Fu plug-in (`Filters → HP5400 → Scan...`).
-- Per-channel tone curves matched against Win2000 VM golden scans.
+- Per-channel tone curves matched against Win2000 VM golden scans
+  (150/300/600 mean RGB now matches the VM).
+- Optional `--sharpen` unsharp mask, off by default.
 - Documentation, GPLv2 licensing and third-party notices.
 
 ### Fixed

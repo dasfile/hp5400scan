@@ -31,6 +31,7 @@ typedef struct {
     double gamma;
     int invert;
     int swap_rb;
+    int sharpen;
     const char *output;
 } options_t;
 
@@ -53,6 +54,7 @@ static void usage(const char *argv0)
     printf("  --invert   invert 8-bit samples (diagnostic)\n");
     printf("  --gamma N  custom gamma instead of default curves (1.0 = linear)\n");
     printf("  --swap-rb  swap red and blue channels (diagnostic)\n");
+    printf("  --sharpen N  unsharp mask amount 0..200, default 0 (off)\n");
     printf("  --verbose  informational logging (default)\n");
     printf("  --debug    libusb debug logging\n");
     printf("  --help     show this help\n");
@@ -183,7 +185,8 @@ static int run_preview(const options_t *o)
             LOG_ERROR("preview conversion supports only .png output");
             return 1;
         }
-        if (image_convert_ppm("output.ppm", o->output, o->mode) != 0) {
+        if (image_convert_ppm("output.ppm", o->output, o->mode,
+                              o->sharpen) != 0) {
             return 4;
         }
     }
@@ -252,7 +255,8 @@ static int run_scan(const options_t *o)
         return 4;
     }
 
-    if (to_png && image_convert_ppm(ppm_path, o->output, o->mode) != 0) {
+    if (to_png &&
+        image_convert_ppm(ppm_path, o->output, o->mode, o->sharpen) != 0) {
         return 4;
     }
 
@@ -334,6 +338,16 @@ int main(int argc, char **argv)
             o.invert = 1;
         } else if (strcmp(argv[i], "--swap-rb") == 0) {
             o.swap_rb = 1;
+        } else if (strcmp(argv[i], "--sharpen") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "--sharpen requires a value\n");
+                return 1;
+            }
+            o.sharpen = atoi(argv[i]);
+            if (o.sharpen < 0 || o.sharpen > 200) {
+                fprintf(stderr, "invalid --sharpen: %s\n", argv[i]);
+                return 1;
+            }
         } else if (strcmp(argv[i], "--gamma") == 0) {
             if (++i >= argc) {
                 fprintf(stderr, "--gamma requires a value\n");

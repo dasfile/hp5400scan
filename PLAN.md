@@ -791,11 +791,11 @@ cmake -S . -B build -G "MinGW Makefiles" `
 
 | DPI | utility mean RGB | VM mean RGB |
 |---|---|---|
-| 150 | `188.8 / 162.7 / 134.4` | `192.5 / 164.0 / 132.0` |
-| 300 | `188.9 / 162.8 / 135.0` | `192.6 / 164.1 / 132.5` |
-| 600 | `190.4 / 164.0 / 137.1` | `193.2 / 164.4 / 133.3` |
+| 150 | `192.8 / 163.5 / 132.1` | `192.5 / 164.0 / 132.0` |
+| 300 | `192.5 / 163.2 / 132.0` | `192.6 / 164.1 / 132.5` |
+| 600 | `193.5 / 164.0 / 133.6` | `193.2 / 164.4 / 133.3` |
 
-`--raw` отключает tone curves; `--invert`, `--gamma`, `--swap-rb` — диагностические.
+`--raw` отключает tone curves; `--invert`, `--gamma`, `--swap-rb` — диагностические. `--sharpen N` — опциональный unsharp mask, по умолчанию выключен.
 
 **Done when:**
 
@@ -817,7 +817,9 @@ cmake -S . -B build -G "MinGW Makefiles" `
   - без C++, Qt, GTK, Python/Tk;
   - worker thread + `PostMessage`, отмена через named event;
   - `GetSaveFileName`, `ShellExecute` (GIMP/папка);
-  - GUI v1 запускает `hp5400scan.exe`, лог через файл.
+  - GUI v1 запускает `hp5400scan.exe`, лог через файл;
+  - preview-панель 75 dpi + выбор области мышью → `Area mm`;
+  - `Full page` / `Clear`, `Sharpen` checkbox.
 - [x] **5B.1** GIMP Python-Fu plug-in:
   - `%APPDATA%\GIMP\2.10\plug-ins\hp5400scan.py`;
   - Python 2.7 (GIMP 2.10);
@@ -1079,6 +1081,10 @@ if (!(Test-Path scan.png)) { throw "no scan.png" }
 - Инверсия/gamma убраны; `iColourOffset=0`; добавлен `WarmupLamp`.
 - Добавлены per-channel tone curves по VM golden; 150/300/600 mean RGB совпадают.
 - Добавлены `--raw`, `--invert`, `--gamma`, `--swap-rb`.
+- Tone curves пересчитаны по raw→VM: 150/300/600 mean RGB совпадает с golden.
+- Добавлен опциональный `--sharpen` (unsharp mask), по умолчанию off.
+- GUI: preview-панель 75 dpi, выбор области мышью, Full page/Clear, Sharpen checkbox.
+- GUI screenshot обновлён под новый layout.
 - TPA/плёнка признана бесперспективной и вынесена из scope.
 - Добавлен `hp5400gui.exe` на чистом WinAPI C (CLI через `CreateProcess`).
 - Добавлен named event `Local\hp5400scan_cancel` для отмены из GUI.

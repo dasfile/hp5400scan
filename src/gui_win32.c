@@ -7,6 +7,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define _WIN32_WINNT 0x0601
 #include <windows.h>
+#include <windowsx.h>
 #include <commctrl.h>
 #include <commdlg.h>
 #include <shellapi.h>
@@ -28,6 +29,9 @@
 #define IDC_STATUS     1012
 #define IDC_PROFILE    1013
 #define IDC_SMOKE      1014
+#define IDC_SHARPEN    1015
+#define IDC_FULLPAGE   1016
+#define IDC_CLEAR      1017
 
 #define WM_APP_LOG      (WM_APP + 1)
 #define WM_APP_DONE     (WM_APP + 2)
@@ -38,6 +42,8 @@ static HWND g_mode;
 static HWND g_area;
 static HWND g_output;
 static HWND g_profile;
+static HWND g_sharpen;
+static HWND g_preview;
 static HWND g_log;
 static HWND g_status;
 static HWND g_btn_preview;
@@ -49,6 +55,15 @@ static char g_exe[MAX_PATH];
 static char g_exe_dir[MAX_PATH];
 static char g_log_path[MAX_PATH];
 static DWORD g_log_offset;
+static int g_last_kind;
+
+static unsigned char *g_prev_rgb;
+static int g_prev_w;
+static int g_prev_h;
+static int g_sel_active;
+static int g_sel_valid;
+static POINT g_sel_start;
+static POINT g_sel_end;
 static volatile LONG g_busy;
 static HANDLE g_process;
 static HANDLE g_cancel_event;
@@ -141,6 +156,223 @@ static HWND make_control(const char *cls, const char *text, DWORD style,
     return c;
 }
 
+static void preview_free(void)
+{
+    free(g_prev_rgb);
+    g_prev_rgb = NULL;
+    g_prev_w = 0;
+    g_prev_h = 0;
+    g_sel_active = 0;
+    g_sel_valid = 0;
+}
+
+static int preview_load(const char *path)
+{
+    FILE *f;
+    char magic[3] = {0};
+    int w, h, maxval;
+    unsigned char *rgb;
+    size_t bytes;
+
+    f = fopen(path, "rb");
+    if (!f) {
+        return -1;
+    }
+    if (fscanf(f, "%2s", magic) != 1 || strcmp(magic, "P6") != 0) {
+        fclose(f);
+        return -1;
+    }
+    if (fscanf(f, "%d %d %d", &w, &h, &maxval) != 3 ||
+        w <= 0 || h <= 0 || maxval != 255) {
+        fclose(f);
+        return -1;
+    }
+    (void)fgetc(f);
+    bytes = (size_t)w * (size_t)h * 3u;
+    rgb = (unsigned char *)malloc(bytes);
+    if (!rgb) {
+        fclose(f);
+        return -1;
+    }
+    if (fread(rgb, 1, bytes, f) != bytes) {
+        free(rgb);
+        fclose(f);
+        return -1;
+    }
+    fclose(f);
+
+    preview_free();
+    g_prev_rgb = rgb;
+    g_prev_w = w;
+    g_prev_h = h;
+    if (g_preview) {
+        InvalidateRect(g_preview, NULL, TRUE);
+    }
+    return 0;
+}
+
+static void preview_dest(HWND hwnd, RECT *r)
+{
+    RECT client;
+    int cw, ch;
+    double scale;
+
+    GetClientRect(hwnd, &client);
+    cw = client.right - client.left;
+    ch = client.bottom - client.top;
+    if (!g_prev_rgb || g_prev_w <= 0 || g_prev_h <= 0 ||
+        cw <= 0 || ch <= 0) {
+        SetRectEmpty(r);
+        return;
+    }
+    scale = (double)cw / g_prev_w;
+    if ((double)ch / g_prev_h < scale) {
+        scale = (double)ch / g_prev_h;
+    }
+    r->right = (LONG)(g_prev_w * scale);
+    r->bottom = (LONG)(g_prev_h * scale);
+    r->left = (cw - r->right) / 2;
+    r->top = (ch - r->bottom) / 2;
+}
+
+static void preview_update_area(void)
+{
+    RECT dest;
+    int x1, y1, x2, y2;
+    int px1, py1, px2, py2;
+    double mm_w = 216.0;
+    double mm_h = 297.0;
+    char text[128];
+
+    if (!g_sel_valid || !g_prev_rgb) {
+        return;
+    }
+    preview_dest(g_preview, &dest);
+    if (IsRectEmpty(&dest)) {
+        return;
+    }
+    x1 = g_sel_start.x < g_sel_end.x ? g_sel_start.x : g_sel_end.x;
+    x2 = g_sel_start.x < g_sel_end.x ? g_sel_end.x : g_sel_start.x;
+    y1 = g_sel_start.y < g_sel_end.y ? g_sel_start.y : g_sel_end.y;
+    y2 = g_sel_start.y < g_sel_end.y ? g_sel_end.y : g_sel_start.y;
+
+    if (x1 < dest.left) x1 = dest.left;
+    if (y1 < dest.top) y1 = dest.top;
+    if (x2 > dest.right) x2 = dest.right;
+    if (y2 > dest.bottom) y2 = dest.bottom;
+    if (x2 - x1 < 2 || y2 - y1 < 2) {
+        return;
+    }
+
+    px1 = (x1 - dest.left) * g_prev_w / (dest.right - dest.left);
+    px2 = (x2 - dest.left) * g_prev_w / (dest.right - dest.left);
+    py1 = (y1 - dest.top) * g_prev_h / (dest.bottom - dest.top);
+    py2 = (y2 - dest.top) * g_prev_h / (dest.bottom - dest.top);
+
+    snprintf(text, sizeof(text), "%.1f,%.1f,%.1f,%.1f",
+             px1 * mm_w / g_prev_w,
+             py1 * mm_h / g_prev_h,
+             (px2 - px1) * mm_w / g_prev_w,
+             (py2 - py1) * mm_h / g_prev_h);
+    SetWindowTextA(g_area, text);
+    set_status("Area selected from preview");
+}
+
+static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
+                                     LPARAM lparam)
+{
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RECT client;
+        RECT dest;
+        BITMAPINFO bmi;
+
+        GetClientRect(hwnd, &client);
+        FillRect(hdc, &client, (HBRUSH)(COLOR_BTNFACE + 1));
+        preview_dest(hwnd, &dest);
+
+        if (g_prev_rgb && !IsRectEmpty(&dest)) {
+            memset(&bmi, 0, sizeof(bmi));
+            bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            bmi.bmiHeader.biWidth = g_prev_w;
+            bmi.bmiHeader.biHeight = -g_prev_h;
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 24;
+            bmi.bmiHeader.biCompression = BI_RGB;
+            SetStretchBltMode(hdc, COLORONCOLOR);
+            StretchDIBits(hdc, dest.left, dest.top,
+                          dest.right - dest.left, dest.bottom - dest.top,
+                          0, 0, g_prev_w, g_prev_h, g_prev_rgb, &bmi,
+                          DIB_RGB_COLORS, SRCCOPY);
+            FrameRect(hdc, &dest, (HBRUSH)GetStockObject(GRAY_BRUSH));
+        } else {
+            DrawTextA(hdc, "Press Preview to load a page image.\r\n"
+                           "Then drag a rectangle to select the scan area.",
+                     -1, &client, DT_CENTER | DT_VCENTER | DT_WORDBREAK);
+        }
+
+        if (g_sel_valid) {
+            HPEN pen = CreatePen(PS_DOT, 1, RGB(220, 0, 0));
+            HPEN old_pen = (HPEN)SelectObject(hdc, pen);
+            HBRUSH old_brush =
+                (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
+            Rectangle(hdc, g_sel_start.x, g_sel_start.y,
+                      g_sel_end.x, g_sel_end.y);
+            SelectObject(hdc, old_brush);
+            SelectObject(hdc, old_pen);
+            DeleteObject(pen);
+        }
+
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+
+    case WM_LBUTTONDOWN: {
+        RECT dest;
+        POINT pt = { GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
+        preview_dest(hwnd, &dest);
+        if (g_prev_rgb && PtInRect(&dest, pt)) {
+            g_sel_active = 1;
+            g_sel_valid = 0;
+            g_sel_start = pt;
+            g_sel_end = pt;
+            SetCapture(hwnd);
+            InvalidateRect(hwnd, NULL, TRUE);
+        }
+        return 0;
+    }
+
+    case WM_MOUSEMOVE:
+        if (g_sel_active) {
+            g_sel_end.x = GET_X_LPARAM(lparam);
+            g_sel_end.y = GET_Y_LPARAM(lparam);
+            InvalidateRect(hwnd, NULL, TRUE);
+        }
+        return 0;
+
+    case WM_LBUTTONUP:
+        if (g_sel_active) {
+            g_sel_end.x = GET_X_LPARAM(lparam);
+            g_sel_end.y = GET_Y_LPARAM(lparam);
+            g_sel_active = 0;
+            ReleaseCapture();
+            g_sel_valid = 1;
+            preview_update_area();
+            InvalidateRect(hwnd, NULL, TRUE);
+        }
+        return 0;
+
+    case WM_SETCURSOR:
+        SetCursor(LoadCursorA(NULL, IDC_CROSS));
+        return TRUE;
+
+    default:
+        return DefWindowProcA(hwnd, msg, wparam, lparam);
+    }
+}
+
 static void make_default_output(char *buf, int size);
 
 static void create_controls(void)
@@ -199,15 +431,31 @@ static void create_controls(void)
                  420, 86, 120, 30, IDC_GIMP);
     make_control("BUTTON", "Open folder", BS_PUSHBUTTON,
                  550, 86, 120, 30, IDC_FOLDER);
+    g_sharpen = make_control("BUTTON", "Sharpen", BS_AUTOCHECKBOX,
+                             680, 88, 80, 24, IDC_SHARPEN);
     EnableWindow(g_btn_cancel, FALSE);
 
     g_status = make_control("STATIC", "Ready", SS_LEFT,
-                            12, 124, 736, 20, IDC_STATUS);
+                            12, 124, 420, 20, IDC_STATUS);
+
+    make_control("BUTTON", "Full page", BS_PUSHBUTTON,
+                 450, 120, 100, 24, IDC_FULLPAGE);
+    make_control("BUTTON", "Clear", BS_PUSHBUTTON,
+                 560, 120, 90, 24, IDC_CLEAR);
 
     g_log = make_control("EDIT", "",
                          ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL |
                              ES_READONLY | WS_BORDER,
-                         12, 148, 736, 380, IDC_LOG);
+                         12, 150, 420, 580, IDC_LOG);
+
+    g_preview = CreateWindowExA(
+        WS_EX_CLIENTEDGE, "HpPreview", "",
+        WS_CHILD | WS_VISIBLE,
+        450, 150, 650, 580, g_hwnd, NULL, GetModuleHandleA(NULL), NULL);
+    if (g_preview && g_font) {
+        SendMessageA(g_preview, WM_SETFONT, (WPARAM)g_font, TRUE);
+    }
+
     append_log("hp5400scan GUI ready\r\n");
 }
 
@@ -308,6 +556,8 @@ static void start_scan(int kind)
         return;
     }
 
+    g_last_kind = kind;
+
     if (g_cancel_event) {
         ResetEvent(g_cancel_event);
     }
@@ -315,17 +565,22 @@ static void start_scan(int kind)
     SetWindowTextA(g_log, "");
     g_log_offset = 0;
 
-    if (kind == 2) {
-        snprintf(cmd, sizeof(cmd), "\"%s\" --smoke --verbose", find_exe());
-    } else if (kind == 1) {
-        snprintf(cmd, sizeof(cmd),
-                 "\"%s\" --preview --output \"%s\" --verbose",
-                 find_exe(), output);
-    } else {
-        snprintf(cmd, sizeof(cmd),
-                 "\"%s\" --scan --dpi %s --mode %s --area %s "
-                 "--output \"%s\" --verbose",
-                 find_exe(), dpi, mode, area, output);
+    {
+        const char *sharp = (SendMessageA(g_sharpen, BM_GETCHECK, 0, 0) == BST_CHECKED)
+                                ? " --sharpen 50"
+                                : "";
+        if (kind == 2) {
+            snprintf(cmd, sizeof(cmd), "\"%s\" --smoke --verbose", find_exe());
+        } else if (kind == 1) {
+            snprintf(cmd, sizeof(cmd),
+                     "\"%s\" --preview --output \"%s\" --verbose%s",
+                     find_exe(), output, sharp);
+        } else {
+            snprintf(cmd, sizeof(cmd),
+                     "\"%s\" --scan --dpi %s --mode %s --area %s "
+                     "--output \"%s\" --verbose%s",
+                     find_exe(), dpi, mode, area, output, sharp);
+        }
     }
 
     append_log(kind == 2 ? "\r\n--- smoke started ---\r\n" :
@@ -520,6 +775,19 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
             case IDC_FOLDER:
                 open_output(0);
                 break;
+            case IDC_FULLPAGE:
+                SetWindowTextA(g_area, "0,0,216,297");
+                g_sel_active = 0;
+                g_sel_valid = 0;
+                InvalidateRect(g_preview, NULL, TRUE);
+                set_status("Full page selected");
+                break;
+            case IDC_CLEAR:
+                g_sel_active = 0;
+                g_sel_valid = 0;
+                InvalidateRect(g_preview, NULL, TRUE);
+                set_status("Selection cleared");
+                break;
             default:
                 break;
             }
@@ -546,8 +814,15 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
         char msg[128];
         append_log_new();
         set_busy(0);
+        if (code == 0 && g_last_kind == 1) {
+            char ppm[MAX_PATH];
+            snprintf(ppm, sizeof(ppm), "%s\\output.ppm", g_exe_dir);
+            (void)preview_load(ppm);
+        }
         if (code == 0) {
-            set_status("Done");
+            set_status(g_last_kind == 1
+                           ? "Preview ready — drag a rectangle to select area"
+                           : "Done");
             append_log("\r\n--- done ---\r\n");
         } else {
             snprintf(msg, sizeof(msg), "Finished with exit code %d\r\n", code);
@@ -566,6 +841,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
 
     case WM_DESTROY:
         KillTimer(hwnd, 1);
+        preview_free();
         if (g_cancel_event) {
             CloseHandle(g_cancel_event);
             g_cancel_event = NULL;
@@ -581,6 +857,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmdline, int show)
 {
     WNDCLASSA wc;
+    WNDCLASSA pc;
     HWND hwnd;
     MSG msg;
     INITCOMMONCONTROLSEX icc;
@@ -610,10 +887,20 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmdline, int show)
         return 1;
     }
 
+    memset(&pc, 0, sizeof(pc));
+    pc.lpfnWndProc = preview_proc;
+    pc.hInstance = instance;
+    pc.hCursor = LoadCursorA(NULL, IDC_CROSS);
+    pc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    pc.lpszClassName = "HpPreview";
+    if (!RegisterClassA(&pc)) {
+        return 1;
+    }
+
     hwnd = CreateWindowExA(
         0, "Hp5400Gui", "hp5400scan - HP ScanJet 5470c",
         WS_OVERLAPPEDWINDOW,
-        CW_USEDEFAULT, CW_USEDEFAULT, 780, 590,
+        CW_USEDEFAULT, CW_USEDEFAULT, 1120, 760,
         NULL, NULL, instance, NULL);
     if (!hwnd) {
         return 1;
