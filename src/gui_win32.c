@@ -203,7 +203,7 @@ static void preview_free(void)
     g_prev_w = 0;
     g_prev_h = 0;
     g_sel_active = 0;
-    g_sel_valid = 1;
+    g_sel_valid = 0;
 }
 
 static int preview_load(const char *path)
@@ -465,17 +465,16 @@ static void apply_area_text(void)
     set_area_mm(mm);
 }
 
+static WNDPROC g_area_old_proc;
+
 static LRESULT CALLBACK area_edit_proc(HWND hwnd, UINT msg, WPARAM wparam,
-                                       LPARAM lparam, UINT_PTR id,
-                                       DWORD_PTR ref)
+                                       LPARAM lparam)
 {
-    (void)id;
-    (void)ref;
     if (msg == WM_KEYDOWN && wparam == VK_RETURN) {
         apply_area_text();
         return 0;
     }
-    return DefSubclassProc(hwnd, msg, wparam, lparam);
+    return CallWindowProcA(g_area_old_proc, hwnd, msg, wparam, lparam);
 }
 
 static void draw_rulers(HDC hdc, const RECT *client, const RECT *dest)
@@ -618,6 +617,15 @@ static int lock_size(void)
     return SendMessageA(g_lock, BM_GETCHECK, 0, 0) == BST_CHECKED;
 }
 
+/* A full-page rectangle has nowhere to move; a drag inside it must start a new
+ * selection instead of a no-op move. */
+static int sel_can_move(void)
+{
+    return g_area_mm[0] > 0.01 || g_area_mm[1] > 0.01 ||
+           g_area_mm[0] + g_area_mm[2] < PAGE_W_MM - 0.01 ||
+           g_area_mm[1] + g_area_mm[3] < PAGE_H_MM - 0.01;
+}
+
 static void drag_update(POINT pt)
 {
     double mx, my;
@@ -753,6 +761,7 @@ static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
         RECT dest;
         POINT pt = { GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
         int hit;
+        int can_move;
         double mx, my;
 
         SetFocus(hwnd);
@@ -763,15 +772,18 @@ static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
 
         point_to_mm(pt, &mx, &my);
         hit = sel_hit_test(pt);
+        can_move = sel_can_move();
         memcpy(g_drag_mm, g_area_mm, sizeof(g_drag_mm));
         g_drag_anchor_mm[0] = mx;
         g_drag_anchor_mm[1] = my;
         g_drag_edges = hit;
 
-        if (hit == SEL_HIT_INSIDE || (hit != SEL_HIT_NONE && lock_size())) {
-            g_drag_mode = 2;              /* move */
-        } else if (hit != SEL_HIT_NONE) {
+        if (hit != SEL_HIT_NONE && hit != SEL_HIT_INSIDE && !lock_size()) {
             g_drag_mode = 3;              /* resize */
+        } else if (hit == SEL_HIT_INSIDE && can_move) {
+            g_drag_mode = 2;              /* move */
+        } else if (hit != SEL_HIT_NONE && lock_size() && can_move) {
+            g_drag_mode = 2;              /* move by grabbing an edge */
         } else if (lock_size()) {
             double a[4];
             a[0] = mx - g_area_mm[2] / 2.0;
@@ -863,22 +875,30 @@ static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
     case WM_SETCURSOR: {
         POINT pt;
         int hit;
+        int can_move;
 
         GetCursorPos(&pt);
         ScreenToClient(hwnd, &pt);
         hit = sel_hit_test(pt);
+        can_move = sel_can_move();
 
-        if (hit == SEL_HIT_INSIDE || (hit != SEL_HIT_NONE && lock_size())) {
+        if (hit == SEL_HIT_INSIDE && can_move) {
             SetCursor(LoadCursorA(NULL, IDC_SIZEALL));
-        } else if ((hit & (SEL_HIT_LEFT | SEL_HIT_RIGHT)) &&
-                   (hit & (SEL_HIT_TOP | SEL_HIT_BOTTOM))) {
-            int nwse = ((hit & SEL_HIT_LEFT) && (hit & SEL_HIT_TOP)) ||
-                       ((hit & SEL_HIT_RIGHT) && (hit & SEL_HIT_BOTTOM));
-            SetCursor(LoadCursorA(NULL, nwse ? IDC_SIZENWSE : IDC_SIZENESW));
-        } else if (hit & (SEL_HIT_LEFT | SEL_HIT_RIGHT)) {
-            SetCursor(LoadCursorA(NULL, IDC_SIZEWE));
-        } else if (hit & (SEL_HIT_TOP | SEL_HIT_BOTTOM)) {
-            SetCursor(LoadCursorA(NULL, IDC_SIZENS));
+        } else if (hit != SEL_HIT_NONE && hit != SEL_HIT_INSIDE &&
+                   !lock_size()) {
+            if ((hit & (SEL_HIT_LEFT | SEL_HIT_RIGHT)) &&
+                (hit & (SEL_HIT_TOP | SEL_HIT_BOTTOM))) {
+                int nwse = ((hit & SEL_HIT_LEFT) && (hit & SEL_HIT_TOP)) ||
+                           ((hit & SEL_HIT_RIGHT) && (hit & SEL_HIT_BOTTOM));
+                SetCursor(LoadCursorA(NULL, nwse ? IDC_SIZENWSE
+                                                 : IDC_SIZENESW));
+            } else if (hit & (SEL_HIT_LEFT | SEL_HIT_RIGHT)) {
+                SetCursor(LoadCursorA(NULL, IDC_SIZEWE));
+            } else {
+                SetCursor(LoadCursorA(NULL, IDC_SIZENS));
+            }
+        } else if (hit != SEL_HIT_NONE && lock_size() && can_move) {
+            SetCursor(LoadCursorA(NULL, IDC_SIZEALL));
         } else {
             SetCursor(LoadCursorA(NULL, IDC_CROSS));
         }
@@ -918,7 +938,8 @@ static void create_controls(void)
     g_area = make_control("EDIT", "0,0,216,297",
                           ES_AUTOHSCROLL | WS_BORDER,
                           465, 13, 120, 24, IDC_AREA);
-    SetWindowSubclass(g_area, area_edit_proc, 1, 0);
+    g_area_old_proc = (WNDPROC)SetWindowLongPtrA(
+        g_area, GWLP_WNDPROC, (LONG_PTR)area_edit_proc);
     make_control("BUTTON", "Apply", BS_PUSHBUTTON,
                  592, 13, 52, 24, IDC_AREAAPPLY);
     g_lock = make_control("BUTTON", "Lock size", BS_AUTOCHECKBOX,

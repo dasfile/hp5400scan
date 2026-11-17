@@ -60,6 +60,10 @@ First public release.
 - GIMP plug-in: removed the hard-coded developer path; the exe is now found via
   `HP5400SCAN_EXE`, next to the plug-in, or in `PATH`, and the installer sets
   `HP5400SCAN_EXE` automatically.
+- GUI: drag-to-select works again after a preview — the default full-page area
+  no longer swallows the mouse (a full-page rectangle has nowhere to move, so a
+  drag inside it starts a new selection); the `Area` field now updates after a
+  mouse selection and shows the active unit.
 
 ### Limitations
 
