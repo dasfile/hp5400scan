@@ -398,19 +398,46 @@ static void draw_rulers(HDC hdc, const RECT *client, const RECT *dest)
     DeleteObject(pen);
 }
 
+static void selection_rect(POINT a, POINT b, RECT *r)
+{
+    r->left = a.x < b.x ? a.x : b.x;
+    r->right = a.x < b.x ? b.x : a.x;
+    r->top = a.y < b.y ? a.y : b.y;
+    r->bottom = a.y < b.y ? b.y : a.y;
+}
+
 static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
                                      LPARAM lparam)
 {
     switch (msg) {
+    case WM_ERASEBKGND:
+        return 1;
+
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(hwnd, &ps);
         RECT client;
         RECT dest;
         BITMAPINFO bmi;
+        HDC mem;
+        HBITMAP mem_bmp;
+        HGDIOBJ old_bmp;
+        int width;
+        int height;
 
         GetClientRect(hwnd, &client);
-        FillRect(hdc, &client, (HBRUSH)(COLOR_BTNFACE + 1));
+        width = client.right - client.left;
+        height = client.bottom - client.top;
+        if (width <= 0 || height <= 0) {
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+
+        mem = CreateCompatibleDC(hdc);
+        mem_bmp = CreateCompatibleBitmap(hdc, width, height);
+        old_bmp = SelectObject(mem, mem_bmp);
+
+        FillRect(mem, &client, (HBRUSH)(COLOR_BTNFACE + 1));
         preview_dest(hwnd, &dest);
 
         if (g_prev_rgb && !IsRectEmpty(&dest)) {
@@ -421,31 +448,40 @@ static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
             bmi.bmiHeader.biPlanes = 1;
             bmi.bmiHeader.biBitCount = 24;
             bmi.bmiHeader.biCompression = BI_RGB;
-            SetStretchBltMode(hdc, COLORONCOLOR);
-            StretchDIBits(hdc, dest.left, dest.top,
+            SetStretchBltMode(mem, COLORONCOLOR);
+            StretchDIBits(mem, dest.left, dest.top,
                           dest.right - dest.left, dest.bottom - dest.top,
                           0, 0, g_prev_w, g_prev_h, g_prev_rgb, &bmi,
                           DIB_RGB_COLORS, SRCCOPY);
-            FrameRect(hdc, &dest, (HBRUSH)GetStockObject(GRAY_BRUSH));
+            FrameRect(mem, &dest, (HBRUSH)GetStockObject(GRAY_BRUSH));
         } else {
-            DrawTextA(hdc, "Press Preview to load a page image.\r\n"
+            DrawTextA(mem, "Press Preview to load a page image.\r\n"
                            "Then drag a rectangle to select the scan area.",
                      -1, &client, DT_CENTER | DT_VCENTER | DT_WORDBREAK);
         }
 
-        draw_rulers(hdc, &client, &dest);
+        draw_rulers(mem, &client, &dest);
 
-        if (g_sel_valid) {
+        if (g_sel_active || g_sel_valid) {
             HPEN pen = CreatePen(PS_DOT, 1, RGB(220, 0, 0));
-            HPEN old_pen = (HPEN)SelectObject(hdc, pen);
+            HPEN old_pen = (HPEN)SelectObject(mem, pen);
             HBRUSH old_brush =
-                (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
-            Rectangle(hdc, g_sel_start.x, g_sel_start.y,
+                (HBRUSH)SelectObject(mem, GetStockObject(NULL_BRUSH));
+            Rectangle(mem, g_sel_start.x, g_sel_start.y,
                       g_sel_end.x, g_sel_end.y);
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
+            SelectObject(mem, old_brush);
+            SelectObject(mem, old_pen);
             DeleteObject(pen);
         }
+
+        BitBlt(hdc, ps.rcPaint.left, ps.rcPaint.top,
+               ps.rcPaint.right - ps.rcPaint.left,
+               ps.rcPaint.bottom - ps.rcPaint.top,
+               mem, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
+
+        SelectObject(mem, old_bmp);
+        DeleteObject(mem_bmp);
+        DeleteDC(mem);
 
         EndPaint(hwnd, &ps);
         return 0;
@@ -453,36 +489,56 @@ static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
 
     case WM_LBUTTONDOWN: {
         RECT dest;
+        RECT old_sel;
+        int had_old;
         POINT pt = { GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
         preview_dest(hwnd, &dest);
         if (g_prev_rgb && PtInRect(&dest, pt)) {
+            had_old = (g_sel_active || g_sel_valid);
+            if (had_old) {
+                selection_rect(g_sel_start, g_sel_end, &old_sel);
+            }
             g_sel_active = 1;
-            g_sel_valid = 0;
+            g_sel_valid = 1;
             g_sel_start = pt;
             g_sel_end = pt;
             SetCapture(hwnd);
-            InvalidateRect(hwnd, NULL, TRUE);
+            if (had_old) {
+                InvalidateRect(hwnd, &old_sel, FALSE);
+            }
         }
         return 0;
     }
 
     case WM_MOUSEMOVE:
         if (g_sel_active) {
+            RECT old_sel;
+            RECT new_sel;
+            RECT dirty;
+            selection_rect(g_sel_start, g_sel_end, &old_sel);
             g_sel_end.x = GET_X_LPARAM(lparam);
             g_sel_end.y = GET_Y_LPARAM(lparam);
-            InvalidateRect(hwnd, NULL, TRUE);
+            selection_rect(g_sel_start, g_sel_end, &new_sel);
+            UnionRect(&dirty, &old_sel, &new_sel);
+            InvalidateRect(hwnd, &dirty, FALSE);
         }
         return 0;
 
     case WM_LBUTTONUP:
         if (g_sel_active) {
+            RECT old_sel;
+            RECT new_sel;
+            RECT dirty;
+            selection_rect(g_sel_start, g_sel_end, &old_sel);
             g_sel_end.x = GET_X_LPARAM(lparam);
             g_sel_end.y = GET_Y_LPARAM(lparam);
+            selection_rect(g_sel_start, g_sel_end, &new_sel);
+            UnionRect(&dirty, &old_sel, &new_sel);
             g_sel_active = 0;
             ReleaseCapture();
             g_sel_valid = 1;
             preview_update_area();
-            InvalidateRect(hwnd, NULL, TRUE);
+            InvalidateRect(hwnd, &dirty, FALSE);
         }
         return 0;
 

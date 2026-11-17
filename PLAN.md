@@ -1099,6 +1099,7 @@ if (!(Test-Path scan.png)) { throw "no scan.png" }
 - Preview: RGB→BGR для 24-bit DIB; цвета в GUI исправлены.
 - Preview: исправлен `preview_dest` — right/bottom теперь абсолютные координаты, X больше не поджат.
 - GUI: resizable layout, линейки mm/cm/in/px, Units selector.
+- Preview: double buffering + dirty-rect selection — без мигания при растягивании рамки.
 
 ---
 

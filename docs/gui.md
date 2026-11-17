@@ -38,6 +38,7 @@ cmake --build build -j
 - **Full page / Clear** — сброс области на всю страницу / очистка выделения.
 - **Units** — mm / cm / in / px; линейки по верхнему и левому краю preview.
 - Окно resizable; preview растягивается на свободное место (в т.ч. maximized).
+- Preview рисуется через double buffering; при выделении области перерисовывается только dirty rect.
 - **Scan** — скан с выбранными параметрами.
 - **Cancel** — named event; CLI завершает скан и выключает лампу.
 - **Open in GIMP** — открывает Output в GIMP 2.10.
