@@ -1262,3 +1262,15 @@ hp5400scan-v0.1.0-win64.zip
 - [ ] TWAIN Data Source (сейчас CLI, GUI и GIMP Python-Fu).
 - [ ] Автоподбор области по краю документа (после B-1).
 - [ ] Публичный трекер: перенести B-1/B-2 в GitHub Issues после релиза.
+
+### B-4. Установка WinUSB без Zadig
+
+Решение 2026-11-17: пока оставляем Zadig вручную; исследование и варианты —
+`docs/driver-install-options.md` (внутренний документ, в zip не входит).
+
+- [x] Исследованы варианты: onboarding (A), бандл Zadig (B), свой helper на
+      libwdi (C), чистый PowerShell (D — отклонён).
+- [ ] При возврате к вопросу: A (bat + кнопка `Driver setup`) → timeboxed
+      прототип C (отдельный `hp5400drv.exe`, libwdi, LGPLv3, тесты Secure
+      Boot/AV) → B как fallback.
+- [ ] Не линковать libwdi в `hp5400scan.exe`/`hp5400gui.exe`.
