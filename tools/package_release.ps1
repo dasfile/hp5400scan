@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Build = Join-Path $Root 'build-release'
+$Build = Join-Path $Root 'build-release-pkg'
 $Dist = Join-Path $Root 'dist'
 $Stage = Join-Path $Dist "hp5400scan-v$Version-win64"
 $Zip = Join-Path $Dist "hp5400scan-v$Version-win64.zip"

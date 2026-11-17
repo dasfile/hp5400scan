@@ -31,6 +31,8 @@ typedef struct {
     int sharpen;
     int brightness;
     int contrast;
+    int color_offset;
+    int area_unit;
     const char *output;
 } options_t;
 
@@ -47,7 +49,8 @@ static void usage(const char *argv0)
     printf("  --scan     scan with the given parameters (moves the carriage!)\n");
     printf("  --dpi N    scan resolution, default 300\n");
     printf("  --mode M   color (default), gray, lineart\n");
-    printf("  --area     x,y,w,h in millimetres, default 0,0,216,297\n");
+    printf("  --area     x,y,w,h, default 0,0,216,297\n");
+    printf("  --area-unit mm|cm|in, default mm\n");
     printf("  --output   output file; default scan.png for --scan\n");
     printf("  --no-color disable tone curves and colour matrix (identity)\n");
     printf("  --raw      deprecated alias for --no-color\n");
@@ -57,6 +60,7 @@ static void usage(const char *argv0)
     printf("  --sharpen N  unsharp mask amount 0..200, default 0 (off)\n");
     printf("  --brightness N  -100..100, default 0\n");
     printf("  --contrast N    -100..100, default 0\n");
+    printf("  --color-offset N  experimental colour line offset, default 0\n");
     printf("  --verbose  informational logging (default)\n");
     printf("  --debug    libusb debug logging\n");
     printf("  --help     show this help\n");
@@ -218,6 +222,33 @@ int main(int argc, char **argv)
                 fprintf(stderr, "invalid --area: %s\n", argv[i]);
                 return 1;
             }
+        } else if (strcmp(argv[i], "--area-unit") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "--area-unit requires mm, cm or in\n");
+                return 1;
+            }
+            if (strcmp(argv[i], "mm") == 0) {
+                o.area_unit = 0;
+            } else if (strcmp(argv[i], "cm") == 0) {
+                o.area_unit = 1;
+            } else if (strcmp(argv[i], "in") == 0) {
+                o.area_unit = 2;
+            } else {
+                fprintf(stderr, "invalid --area-unit: %s\n", argv[i]);
+                return 1;
+            }
+        } else if (strcmp(argv[i], "--color-offset") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "--color-offset requires a value\n");
+                return 1;
+            }
+            o.color_offset = atoi(argv[i]);
+            if (o.color_offset < 0 || o.color_offset > 24) {
+                fprintf(stderr,
+                        "invalid --color-offset: %s (experimental range 0..24)\n",
+                        argv[i]);
+                return 1;
+            }
         } else if (strcmp(argv[i], "--output") == 0) {
             if (++i >= argc) {
                 fprintf(stderr, "--output requires a file name\n");
@@ -290,6 +321,18 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    if (o.area_unit == 1) { /* cm -> mm */
+        o.x_mm *= 10.0;
+        o.y_mm *= 10.0;
+        o.w_mm *= 10.0;
+        o.h_mm *= 10.0;
+    } else if (o.area_unit == 2) { /* inch -> mm */
+        o.x_mm *= 25.4;
+        o.y_mm *= 25.4;
+        o.w_mm *= 25.4;
+        o.h_mm *= 25.4;
+    }
+
     if (o.w_mm <= 0.0 || o.h_mm <= 0.0 || o.x_mm < 0.0 || o.y_mm < 0.0) {
         fprintf(stderr, "invalid scan area\n");
         return 1;
@@ -315,6 +358,7 @@ int main(int argc, char **argv)
         so.sharpen = o.sharpen;
         so.brightness = o.brightness;
         so.contrast = o.contrast;
+        so.color_offset = o.color_offset;
 
         if (o.preview) {
             so.output = o.output ? o.output : "preview.png";

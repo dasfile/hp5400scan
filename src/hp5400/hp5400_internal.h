@@ -260,7 +260,7 @@ DoAverageScan (int iHandle, struct ScanRequest *req, int code,
 HP5400_SANE_STATIC
 int
 DoScan (int iHandle, struct ScanRequest *req, const char *filename, int code,
-		   struct ScanResponse *res);
+	int iColourOffset, struct ScanResponse *res);
 #endif
 
 HP5400_SANE_STATIC

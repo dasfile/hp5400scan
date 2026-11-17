@@ -33,6 +33,8 @@ First public release.
 - GUI: resizable layout, rulers in mm/cm/in/px, Units selector.
 - Preview geometry: fixed X-axis compression (absolute right/bottom in preview_dest).
 - Preview flicker: double buffering, no background erase, dirty-rect selection redraw.
+- CLI: `--area-unit mm|cm|in`; `--color-offset` diagnostic for experimental 2400 dpi.
+- 2400 dpi documented as experimental; GUI remains capped at 1200.
 - Documentation, GPLv2 licensing and third-party notices.
 
 ### Fixed

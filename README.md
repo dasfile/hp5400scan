@@ -89,6 +89,17 @@ CLI:
 `--brightness` / `--contrast` — -100..100.
 Поддерживаются PNG, JPEG и PPM (`.png`, `.jpg`, `.ppm`).
 
+`--area` задаётся в единицах `--area-unit mm|cm|in` (по умолчанию mm):
+
+```powershell
+hp5400scan.exe --scan --dpi 1200 `
+  --area 66.1,69.7,14.8,7.4 --area-unit mm --output crop.png
+```
+
+2400 dpi — экспериментальный режим, только CLI.
+При проблемах с цветовыми каналами можно попробовать
+`--color-offset 0..24` (по умолчанию 0).
+
 GUI:
 
 ```powershell

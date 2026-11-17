@@ -1100,6 +1100,8 @@ if (!(Test-Path scan.png)) { throw "no scan.png" }
 - Preview: исправлен `preview_dest` — right/bottom теперь абсолютные координаты, X больше не поджат.
 - GUI: resizable layout, линейки mm/cm/in/px, Units selector.
 - Preview: double buffering + dirty-rect selection — без мигания при растягивании рамки.
+- CLI: `--area-unit mm|cm|in`; `--color-offset` для диагностики 2400.
+- 2400 dpi остаётся экспериментальным CLI-режимом: цветовые каналы могут «троить».
 
 ---
 

@@ -22,6 +22,7 @@ typedef struct {
     int sharpen;
     int brightness;
     int contrast;
+    int color_offset;
 } scan_options_t;
 
 void scan_options_init(scan_options_t *opts);

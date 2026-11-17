@@ -30,6 +30,7 @@ void scan_options_init(scan_options_t *opts)
     opts->sharpen = 0;
     opts->brightness = 0;
     opts->contrast = 0;
+    opts->color_offset = 0;
 }
 
 static int has_image_ext(const char *path)
@@ -136,9 +137,12 @@ int scan_api_scan(const scan_options_t *opts)
     params.iTop = MM_TO_UNITS(opts->y_mm);
     params.iWidth = MM_TO_UNITS(opts->w_mm);
     params.iHeight = MM_TO_UNITS(opts->h_mm);
-    params.iColourOffset = 0;
+    params.iColourOffset = opts->color_offset;
 
     LOG_WARN("scan will move the scanner carriage; keep the power switch reachable");
+    if (opts->dpi >= 2400) {
+        LOG_WARN("2400 dpi is experimental; colour channels may be misaligned");
+    }
     LOG_INFO("scan: dpi=%d mode=%d area=%.1f,%.1f %.1fx%.1f mm -> %s",
              opts->dpi, (int)opts->mode, opts->x_mm, opts->y_mm,
              opts->w_mm, opts->h_mm, opts->output);

@@ -827,7 +827,7 @@ DoAverageScan (int iHandle, struct ScanRequest *req, int code,
 HP5400_SANE_STATIC
 int
 DoScan (int iHandle, struct ScanRequest *req, const char *filename, int code,
-	struct ScanResponse *res)
+	int iColourOffset, struct ScanResponse *res)
 {
   FILE *file;
   THWParams HWParams;
@@ -854,8 +854,7 @@ DoScan (int iHandle, struct ScanRequest *req, const char *filename, int code,
 
   HWParams.iXferHandle = iHandle;
 
-  /* PORT: SANE uses 0 for normal scans (scanner corrects colour internally). */
-  if (InitScan2 (SCAN_TYPE_NORMAL, req, &HWParams, res, 0, 0x40) != 0)
+  if (InitScan2 (SCAN_TYPE_NORMAL, req, &HWParams, res, iColourOffset, 0x40) != 0)
     return -1;
 
   fprintf (file, "P%d\n%d %d\n", 6, htonl (res->xsize) / 3,
@@ -1080,7 +1079,8 @@ hp5400_scan (int iHandle, TScanParams * params, THWParams * pHWParams,
     return -1;
   SetDefaultGamma (iHandle);
 
-  result = DoScan (iHandle, &req, filename, 0x40, &res);
+  result = DoScan (iHandle, &req, filename, 0x40,
+                   params->iColourOffset, &res);
 
   /* Pass the results back to the parent */
   params->iBytesPerLine = htonl (res.xsize);
