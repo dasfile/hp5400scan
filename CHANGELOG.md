@@ -30,6 +30,10 @@ First public release.
   `docs\install.md`.
 - GUI: parametric selection frame — `Apply`/Enter for exact `x,y,w,h`,
   `Lock size`, drag/resize, arrow-key nudge, size presets, `Next patch`.
+- GUI: `X`/`Y` position fields (unit-aware, Enter moves the frame), `Ctrl+A`
+  in `Area`/`X`/`Y`, and an explicit `Custom` preset that focuses `Area`;
+  manual edits switch the preset back to `Custom`. `Next patch` logs the new
+  position.
 - GUI: `Units` now defines the unit of the `Area` field and is passed to the
   CLI as `--area-unit` (previously the combo affected only the rulers and the
   numbers were always sent as millimetres).

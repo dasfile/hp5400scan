@@ -1220,13 +1220,36 @@ hp5400scan-v0.1.0-win64.zip
 
 Реализовано 2026-11-17 (коммиты «Area/Units contract» и «parametric frame»).
 
+### B-1.1. Доработки Area/preview по фидбеку (2026-11-17)
+
+Реализовано:
+- [x] Поля `X` и `Y` рядом с `Area` в текущих единицах; Enter двигает рамку,
+      сохраняя W/H; синхронизированы с drag/preset/Units/DPI.
+- [x] `Ctrl+A` в `Area`/`X`/`Y` (и обработка `WM_CHAR 0x01`).
+- [x] `Custom` переводит фокус в `Area` и выделяет текст; ручная правка
+      `Area`/`X`/`Y` переключает пресет обратно в `Custom`.
+- [x] `Next patch` пишет в лог `[PATCH] x=..., y=... mm`; зазор 5 мм.
+- [x] Описано поведение при смене Units: числа не конвертируются, область
+      может клампиться по странице.
+
 ### B-2. Цвет: input ICC → sRGB
 
 Согласованный план (детали — в обсуждении, восстановить при возврате):
-- [ ] lcms2 (MIT) статически в сборке; `HP5400_WITH_LCMS2`.
-- [ ] `--icc FILE`, `--icc-intent`, `--no-srgb-tag`; в GUI — чекбокс
-      `Apply ICC profile` и выбор файла; дефолт `hp5400c.icc` рядом с exe
-      (приоритет: `--icc` → `HP5400SCAN_ICC` → файл рядом с exe).
+- [ ] lcms2 (MIT) статически в сборке; `HP5400_WITH_LCMS2` (опционально:
+      без lcms2 работают `Built-in curves` и `No correction`).
+- [ ] Явные режимы цвета в GUI (вместо чекбокса): `Built-in curves` (по
+      умолчанию, curves из кода), `No correction (raw)` (identity),
+      `ICC: <file>` (curves off + конвертация в sRGB). Пустого состояния нет;
+      чекбокс `No color correction` убирается, чтобы не было двух источников
+      правды.
+- [ ] `--icc FILE`, `--icc-intent`, `--no-srgb-tag`; `--icc` подразумевает
+      curves off. Приоритет дефолтного профиля: `--icc` → `HP5400SCAN_ICC` →
+      `hp5400c.icc` рядом с exe (файл только предлагается в списке, не
+      подменяет `Built-in curves` молча).
+- [ ] `--export-icc FILE` — выгрузка встроенных curves в matrix-shaper `.icc`
+      (TRC = curves, цветности sRGB) как опциональный артефакт для GIMP.
+- [ ] Выбор режима/пути запоминается в `hp5400gui.ini`; при пропаже файла —
+      откат на `Built-in curves` с сообщением в лог.
 - [ ] При ICC встроенные tone-curves выключаются: профиль описывает всю цепочку.
 - [ ] Порядок: сенсор → ICC input → sRGB → brightness/contrast → sharpen → запись.
 - [ ] Встраивание sRGB-тега: PNG `sRGB`+`gAMA`+`cHRM`, JPEG `APP2`.

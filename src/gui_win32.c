@@ -42,6 +42,8 @@
 #define IDC_PRESET     1024
 #define IDC_NEXTPATCH  1025
 #define IDC_LOCKSIZE   1026
+#define IDC_X          1027
+#define IDC_Y          1028
 
 #define PREVIEW_RULER  32
 
@@ -70,6 +72,8 @@ static HWND g_hwnd;
 static HWND g_dpi;
 static HWND g_mode;
 static HWND g_area;
+static HWND g_x;
+static HWND g_y;
 static HWND g_output;
 static HWND g_profile;
 static HWND g_sharpen;
@@ -93,6 +97,7 @@ static char g_log_path[MAX_PATH + 32];
 static DWORD g_log_offset;
 static int g_last_kind;
 static int g_startup_checked;
+static int g_sync_edits;   /* suppress EN_CHANGE preset reset while syncing */
 
 static unsigned char *g_prev_rgb;
 static int g_prev_w;
@@ -383,6 +388,52 @@ static void area_to_text(char *buf, size_t size)
     }
 }
 
+static void format_unit_value(int unit, int dpi, double mm,
+                              char *buf, size_t size)
+{
+    double v = mm / unit_mm(unit, dpi);
+
+    switch (unit) {
+    case 1:
+        snprintf(buf, size, "%.2f", v);
+        break;
+    case 2:
+        snprintf(buf, size, "%.3f", v);
+        break;
+    case 3:
+        snprintf(buf, size, "%.0f", v);
+        break;
+    default:
+        snprintf(buf, size, "%.1f", v);
+        break;
+    }
+}
+
+/* Rewrite Area and X/Y fields from g_area_mm without triggering EN_CHANGE
+ * side effects. */
+static void sync_area_fields(void)
+{
+    char text[128];
+    char x[32];
+    char y[32];
+    int unit = current_unit();
+    int dpi = current_dpi();
+
+    area_to_text(text, sizeof(text));
+    format_unit_value(unit, dpi, g_area_mm[0], x, sizeof(x));
+    format_unit_value(unit, dpi, g_area_mm[1], y, sizeof(y));
+
+    g_sync_edits = 1;
+    SetWindowTextA(g_area, text);
+    if (g_x) {
+        SetWindowTextA(g_x, x);
+    }
+    if (g_y) {
+        SetWindowTextA(g_y, y);
+    }
+    g_sync_edits = 0;
+}
+
 static int text_to_area_mm(const char *text, double out[4])
 {
     double v[4];
@@ -416,13 +467,10 @@ static void update_area_status(void)
 
 static void set_area_mm(const double a[4])
 {
-    char text[128];
-
     memcpy(g_area_mm, a, sizeof(g_area_mm));
     clamp_area(g_area_mm);
     g_sel_valid = 1;
-    area_to_text(text, sizeof(text));
-    SetWindowTextA(g_area, text);
+    sync_area_fields();
     update_area_status();
     if (g_preview) {
         InvalidateRect(g_preview, NULL, FALSE);
@@ -465,16 +513,68 @@ static void apply_area_text(void)
     set_area_mm(mm);
 }
 
-static WNDPROC g_area_old_proc;
-
-static LRESULT CALLBACK area_edit_proc(HWND hwnd, UINT msg, WPARAM wparam,
-                                       LPARAM lparam)
+static void apply_xy_text(void)
 {
+    char x[64];
+    char y[64];
+    double xv;
+    double yv;
+    double k = unit_mm(current_unit(), current_dpi());
+    double a[4];
+
+    get_text(g_x, x, sizeof(x));
+    get_text(g_y, y, sizeof(y));
+    if (sscanf(x, "%lf", &xv) != 1 || sscanf(y, "%lf", &yv) != 1) {
+        MessageBoxA(g_hwnd, "X and Y must be numbers.", "hp5400scan",
+                    MB_ICONWARNING);
+        return;
+    }
+
+    memcpy(a, g_area_mm, sizeof(a));
+    a[0] = xv * k;
+    a[1] = yv * k;
+    set_area_mm(a);
+}
+
+static WNDPROC g_area_old_proc;
+static WNDPROC g_x_old_proc;
+static WNDPROC g_y_old_proc;
+
+static LRESULT CALLBACK edit_subclass_proc(HWND hwnd, UINT msg, WPARAM wparam,
+                                           LPARAM lparam)
+{
+    int id = GetDlgCtrlID(hwnd);
+    WNDPROC old = g_area_old_proc;
+
+    if (id == IDC_X) {
+        old = g_x_old_proc;
+    } else if (id == IDC_Y) {
+        old = g_y_old_proc;
+    }
+
     if (msg == WM_KEYDOWN && wparam == VK_RETURN) {
-        apply_area_text();
+        if (id == IDC_X || id == IDC_Y) {
+            apply_xy_text();
+        } else {
+            apply_area_text();
+        }
         return 0;
     }
-    return CallWindowProcA(g_area_old_proc, hwnd, msg, wparam, lparam);
+
+    if ((msg == WM_KEYDOWN && wparam == 'A' &&
+         (GetKeyState(VK_CONTROL) & 0x8000)) ||
+        (msg == WM_CHAR && wparam == 1)) {
+        SendMessageA(hwnd, EM_SETSEL, 0, (LPARAM)-1);
+        return 0;
+    }
+
+    return CallWindowProcA(old, hwnd, msg, wparam, lparam);
+}
+
+static void install_edit_subclass(HWND edit, WNDPROC *old)
+{
+    *old = (WNDPROC)SetWindowLongPtrA(edit, GWLP_WNDPROC,
+                                      (LONG_PTR)edit_subclass_proc);
 }
 
 static void draw_rulers(HDC hdc, const RECT *client, const RECT *dest)
@@ -819,13 +919,11 @@ static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
     case WM_LBUTTONUP:
         if (g_sel_active) {
             POINT pt = { GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
-            char text[128];
 
             drag_update(pt);
             g_sel_active = 0;
             ReleaseCapture();
-            area_to_text(text, sizeof(text));
-            SetWindowTextA(g_area, text);
+            sync_area_fields();
             update_area_status();
             InvalidateRect(hwnd, NULL, FALSE);
         }
@@ -934,18 +1032,25 @@ static void create_controls(void)
     SendMessageA(g_mode, CB_ADDSTRING, 0, (LPARAM)"lineart");
     SendMessageA(g_mode, CB_SETCURSEL, 0, 0);
 
-    make_control("STATIC", "Area:", SS_LEFT, 400, 16, 50, 20, 0);
+    make_control("STATIC", "Area:", SS_LEFT, 390, 16, 40, 20, 0);
     g_area = make_control("EDIT", "0,0,216,297",
                           ES_AUTOHSCROLL | WS_BORDER,
-                          465, 13, 120, 24, IDC_AREA);
-    g_area_old_proc = (WNDPROC)SetWindowLongPtrA(
-        g_area, GWLP_WNDPROC, (LONG_PTR)area_edit_proc);
+                          432, 13, 120, 24, IDC_AREA);
+    install_edit_subclass(g_area, &g_area_old_proc);
+    make_control("STATIC", "X:", SS_LEFT, 558, 16, 16, 20, 0);
+    g_x = make_control("EDIT", "0.0", ES_AUTOHSCROLL | WS_BORDER,
+                       574, 13, 54, 24, IDC_X);
+    install_edit_subclass(g_x, &g_x_old_proc);
+    make_control("STATIC", "Y:", SS_LEFT, 632, 16, 16, 20, 0);
+    g_y = make_control("EDIT", "0.0", ES_AUTOHSCROLL | WS_BORDER,
+                       648, 13, 54, 24, IDC_Y);
+    install_edit_subclass(g_y, &g_y_old_proc);
     make_control("BUTTON", "Apply", BS_PUSHBUTTON,
-                 592, 13, 52, 24, IDC_AREAAPPLY);
+                 708, 13, 52, 24, IDC_AREAAPPLY);
     g_lock = make_control("BUTTON", "Lock size", BS_AUTOCHECKBOX,
-                          650, 13, 90, 24, IDC_LOCKSIZE);
+                          766, 13, 90, 24, IDC_LOCKSIZE);
     g_preset = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
-                            748, 12, 130, 220, IDC_PRESET);
+                            864, 12, 130, 220, IDC_PRESET);
     SendMessageA(g_preset, CB_ADDSTRING, 0, (LPARAM)"Custom");
     SendMessageA(g_preset, CB_ADDSTRING, 0, (LPARAM)"20x20 mm");
     SendMessageA(g_preset, CB_ADDSTRING, 0, (LPARAM)"50x50 mm");
@@ -953,7 +1058,7 @@ static void create_controls(void)
     SendMessageA(g_preset, CB_ADDSTRING, 0, (LPARAM)"A4");
     SendMessageA(g_preset, CB_SETCURSEL, 0, 0);
     make_control("BUTTON", "Next patch", BS_PUSHBUTTON,
-                 886, 13, 104, 24, IDC_NEXTPATCH);
+                 1002, 13, 104, 24, IDC_NEXTPATCH);
 
     make_control("STATIC", "Profile:", SS_LEFT, 12, 52, 70, 20, 0);
     g_profile = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
@@ -1508,6 +1613,12 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                 { PAGE_W_MM, PAGE_H_MM }
             };
             int idx = (int)SendMessageA(g_preset, CB_GETCURSEL, 0, 0);
+            if (idx == 0) {
+                SetFocus(g_area);
+                SendMessageA(g_area, EM_SETSEL, 0, (LPARAM)-1);
+                set_status("Custom: enter x,y,w,h and press Apply");
+                return 0;
+            }
             if (idx > 0 && idx < 5) {
                 double a[4];
                 memcpy(a, g_area_mm, sizeof(a));
@@ -1515,6 +1626,12 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                 a[3] = sizes[idx][1];
                 set_area_mm(a);
             }
+            return 0;
+        }
+        if (HIWORD(wparam) == EN_CHANGE && !g_sync_edits &&
+            (LOWORD(wparam) == IDC_AREA || LOWORD(wparam) == IDC_X ||
+             LOWORD(wparam) == IDC_Y)) {
+            SendMessageA(g_preset, CB_SETCURSEL, 0, 0);
             return 0;
         }
         if (HIWORD(wparam) == BN_CLICKED) {
@@ -1581,6 +1698,13 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                     }
                 }
                 set_area_mm(a);
+                {
+                    char msg[128];
+                    snprintf(msg, sizeof(msg),
+                             "[PATCH] x=%.1f, y=%.1f mm\r\n",
+                             g_area_mm[0], g_area_mm[1]);
+                    append_log(msg);
+                }
                 break;
             }
             case IDC_RESET: {
