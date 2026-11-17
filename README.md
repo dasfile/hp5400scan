@@ -83,8 +83,11 @@ CLI:
 ```
 
 `--smoke` только читает версию прошивки и не двигает каретку.
-`--raw` отключает tone curves, `--gamma`/`--invert`/`--swap-rb` — диагностика.
+`--no-color` отключает tone curves и цветовую матрицу (`--raw` — deprecated alias).
+`--gamma`/`--invert`/`--swap-rb` — диагностика.
 `--sharpen N` — опциональный unsharp mask, по умолчанию выключен.
+`--brightness` / `--contrast` — -100..100.
+Поддерживаются PNG, JPEG и PPM (`.png`, `.jpg`, `.ppm`).
 
 GUI:
 

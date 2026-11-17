@@ -14,8 +14,12 @@
 *.pgm
 *.dat
 *.png
+*.jpg
+*.jpeg
 # Documentation screenshots must be tracked
 !docs/images/*.png
+!docs/images/*.jpg
+!docs/images/*.jpeg
 
 # Object/library files
 *.o

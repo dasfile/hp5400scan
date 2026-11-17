@@ -11,6 +11,7 @@ typedef enum {
 } image_mode_t;
 
 int image_convert_ppm(const char *in_path, const char *out_path,
-                      image_mode_t mode, int sharpen);
+                      image_mode_t mode, int sharpen,
+                      int brightness, int contrast);
 
 #endif /* HP5400_IMAGE_H */

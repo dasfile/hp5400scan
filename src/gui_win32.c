@@ -32,6 +32,10 @@
 #define IDC_SHARPEN    1015
 #define IDC_FULLPAGE   1016
 #define IDC_CLEAR      1017
+#define IDC_NOCOLOR    1018
+#define IDC_SHARPAMT   1019
+#define IDC_FORMAT     1020
+#define IDC_RESET      1021
 
 #define WM_APP_LOG      (WM_APP + 1)
 #define WM_APP_DONE     (WM_APP + 2)
@@ -43,6 +47,9 @@ static HWND g_area;
 static HWND g_output;
 static HWND g_profile;
 static HWND g_sharpen;
+static HWND g_sharpamt;
+static HWND g_nocolor;
+static HWND g_format;
 static HWND g_preview;
 static HWND g_log;
 static HWND g_status;
@@ -225,12 +232,14 @@ static void preview_dest(HWND hwnd, RECT *r)
         SetRectEmpty(r);
         return;
     }
-    scale = (double)cw / g_prev_w;
-    if ((double)ch / g_prev_h < scale) {
-        scale = (double)ch / g_prev_h;
+    /* Keep the physical page aspect (216 x 297 mm), not the raw
+     * preview pixel aspect. */
+    scale = (double)cw / 216.0;
+    if ((double)ch / 297.0 < scale) {
+        scale = (double)ch / 297.0;
     }
-    r->right = (LONG)(g_prev_w * scale);
-    r->bottom = (LONG)(g_prev_h * scale);
+    r->right = (LONG)(216.0 * scale);
+    r->bottom = (LONG)(297.0 * scale);
     r->left = (cw - r->right) / 2;
     r->top = (ch - r->bottom) / 2;
 }
@@ -297,7 +306,7 @@ static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
             memset(&bmi, 0, sizeof(bmi));
             bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
             bmi.bmiHeader.biWidth = g_prev_w;
-            bmi.bmiHeader.biHeight = -g_prev_h;
+            bmi.bmiHeader.biHeight = g_prev_h;
             bmi.bmiHeader.biPlanes = 1;
             bmi.bmiHeader.biBitCount = 24;
             bmi.bmiHeader.biCompression = BI_RGB;
@@ -415,9 +424,17 @@ static void create_controls(void)
     make_default_output(out_path, sizeof(out_path));
     g_output = make_control("EDIT", out_path,
                             ES_AUTOHSCROLL | WS_BORDER,
-                            350, 49, 300, 24, IDC_OUTPUT);
+                            350, 49, 250, 24, IDC_OUTPUT);
     make_control("BUTTON", "Browse...", BS_PUSHBUTTON,
-                 660, 48, 88, 26, IDC_BROWSE);
+                 610, 48, 90, 26, IDC_BROWSE);
+
+    make_control("STATIC", "Format:", SS_LEFT, 710, 52, 45, 20, 0);
+    g_format = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
+                            760, 49, 90, 200, IDC_FORMAT);
+    SendMessageA(g_format, CB_ADDSTRING, 0, (LPARAM)"PNG");
+    SendMessageA(g_format, CB_ADDSTRING, 0, (LPARAM)"JPEG");
+    SendMessageA(g_format, CB_ADDSTRING, 0, (LPARAM)"PPM");
+    SendMessageA(g_format, CB_SETCURSEL, 0, 0);
 
     make_control("BUTTON", "Smoke", BS_PUSHBUTTON,
                  12, 86, 70, 30, IDC_SMOKE);
@@ -433,6 +450,12 @@ static void create_controls(void)
                  550, 86, 120, 30, IDC_FOLDER);
     g_sharpen = make_control("BUTTON", "Sharpen", BS_AUTOCHECKBOX,
                              680, 88, 80, 24, IDC_SHARPEN);
+    g_sharpamt = make_control("EDIT", "50", ES_NUMBER | WS_BORDER,
+                              765, 88, 45, 24, IDC_SHARPAMT);
+    g_nocolor = make_control("BUTTON", "No color correction", BS_AUTOCHECKBOX,
+                             820, 88, 150, 24, IDC_NOCOLOR);
+    make_control("BUTTON", "Reset", BS_PUSHBUTTON,
+                 1000, 86, 90, 30, IDC_RESET);
     EnableWindow(g_btn_cancel, FALSE);
 
     g_status = make_control("STATIC", "Ready", SS_LEFT,
@@ -521,6 +544,26 @@ static DWORD WINAPI wait_thread(LPVOID param)
     return 0;
 }
 
+static void force_extension(char *path, int size, const char *ext)
+{
+    char *slash = strrchr(path, '\\');
+    char *slash2 = strrchr(path, '/');
+    char *dot;
+    size_t base;
+
+    if (slash2 > slash) {
+        slash = slash2;
+    }
+    dot = strrchr(path, '.');
+    if (dot && (!slash || dot > slash)) {
+        *dot = '\0';
+    }
+    base = strlen(path);
+    if (base + strlen(ext) + 1 < (size_t)size) {
+        strcat(path, ext);
+    }
+}
+
 static void start_scan(int kind)
 {
     char dpi[32];
@@ -549,6 +592,16 @@ static void start_scan(int kind)
     }
     snprintf(mode, sizeof(mode), "%s", modes[mode_index]);
 
+    if (kind != 2 && output[0] != '\0') {
+        static const char *exts[] = { ".png", ".jpg", ".ppm" };
+        int fmt = (int)SendMessageA(g_format, CB_GETCURSEL, 0, 0);
+        if (fmt < 0 || fmt > 2) {
+            fmt = 0;
+        }
+        force_extension(output, sizeof(output), exts[fmt]);
+        SetWindowTextA(g_output, output);
+    }
+
     if (kind != 2 && output[0] == '\0') {
         MessageBoxA(g_hwnd, "Choose an output file first.", "hp5400scan",
                     MB_ICONWARNING);
@@ -566,20 +619,32 @@ static void start_scan(int kind)
     g_log_offset = 0;
 
     {
-        const char *sharp = (SendMessageA(g_sharpen, BM_GETCHECK, 0, 0) == BST_CHECKED)
-                                ? " --sharpen 50"
-                                : "";
+        char sharp[64] = "";
+        char nocolor[32] = "";
+        if (SendMessageA(g_sharpen, BM_GETCHECK, 0, 0) == BST_CHECKED) {
+            char amount[32];
+            int n;
+            get_text(g_sharpamt, amount, sizeof(amount));
+            n = atoi(amount);
+            if (n < 0) n = 0;
+            if (n > 200) n = 200;
+            snprintf(sharp, sizeof(sharp), " --sharpen %d", n);
+        }
+        if (SendMessageA(g_nocolor, BM_GETCHECK, 0, 0) == BST_CHECKED) {
+            snprintf(nocolor, sizeof(nocolor), " --no-color");
+        }
+
         if (kind == 2) {
             snprintf(cmd, sizeof(cmd), "\"%s\" --smoke --verbose", find_exe());
         } else if (kind == 1) {
             snprintf(cmd, sizeof(cmd),
-                     "\"%s\" --preview --output \"%s\" --verbose%s",
-                     find_exe(), output, sharp);
+                     "\"%s\" --preview --output \"%s\" --verbose%s%s",
+                     find_exe(), output, sharp, nocolor);
         } else {
             snprintf(cmd, sizeof(cmd),
                      "\"%s\" --scan --dpi %s --mode %s --area %s "
-                     "--output \"%s\" --verbose%s",
-                     find_exe(), dpi, mode, area, output, sharp);
+                     "--output \"%s\" --verbose%s%s",
+                     find_exe(), dpi, mode, area, output, sharp, nocolor);
         }
     }
 
@@ -788,6 +853,31 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                 InvalidateRect(g_preview, NULL, TRUE);
                 set_status("Selection cleared");
                 break;
+            case IDC_RESET: {
+                char out_path[MAX_PATH];
+                int pos;
+                pos = (int)SendMessageA(g_dpi, CB_FINDSTRINGEXACT, (WPARAM)-1,
+                                        (LPARAM)"300");
+                if (pos >= 0) SendMessageA(g_dpi, CB_SETCURSEL, (WPARAM)pos, 0);
+                pos = (int)SendMessageA(g_mode, CB_FINDSTRINGEXACT, (WPARAM)-1,
+                                        (LPARAM)"color");
+                if (pos >= 0) SendMessageA(g_mode, CB_SETCURSEL, (WPARAM)pos, 0);
+                pos = (int)SendMessageA(g_format, CB_FINDSTRINGEXACT, (WPARAM)-1,
+                                        (LPARAM)"PNG");
+                if (pos >= 0) SendMessageA(g_format, CB_SETCURSEL, (WPARAM)pos, 0);
+                SendMessageA(g_profile, CB_SETCURSEL, 1, 0);
+                SetWindowTextA(g_area, "0,0,216,297");
+                SetWindowTextA(g_sharpamt, "50");
+                SendMessageA(g_sharpen, BM_SETCHECK, BST_UNCHECKED, 0);
+                SendMessageA(g_nocolor, BM_SETCHECK, BST_UNCHECKED, 0);
+                make_default_output(out_path, sizeof(out_path));
+                SetWindowTextA(g_output, out_path);
+                g_sel_active = 0;
+                g_sel_valid = 0;
+                InvalidateRect(g_preview, NULL, TRUE);
+                set_status("Settings reset");
+                break;
+            }
             default:
                 break;
             }

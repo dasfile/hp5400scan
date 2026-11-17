@@ -23,7 +23,12 @@ First public release.
 - GIMP 2.10 Python-Fu plug-in (`Filters → HP5400 → Scan...`).
 - Per-channel tone curves matched against Win2000 VM golden scans
   (150/300/600 mean RGB now matches the VM).
-- Optional `--sharpen` unsharp mask, off by default.
+- Optional `--sharpen` unsharp mask with configurable amount, off by default.
+- `--no-color` replaces the misleading `--raw` (`--raw` kept as alias).
+- JPEG output (`.jpg`/`.jpeg`) and `--brightness` / `--contrast`.
+- Shared `scan_api` layer for CLI and future GUI direct use.
+- GUI: No color correction, sharpen amount, format selector, Reset.
+- GUI preview: page aspect, vertical orientation fix, area selection.
 - Documentation, GPLv2 licensing and third-party notices.
 
 ### Fixed

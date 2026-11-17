@@ -25,9 +25,12 @@ cmake --build build -j
 - **DPI** — 75 / 150 / 300 / 600 / 1200.
 - **Mode** — color / gray / lineart.
 - **Area mm** — `x,y,w,h` в миллиметрах, по умолчанию `0,0,216,297`.
-- **Output** — путь к PNG/PPM; по умолчанию `build\scans\scan_YYYYMMDD_HHMMSS.png`.
+- **Output** — путь к файлу; по умолчанию `build\scans\scan_YYYYMMDD_HHMMSS.png`.
 - **Browse...** — выбрать выходной файл.
-- **Sharpen** — опциональный unsharp mask (по умолчанию выключен).
+- **Format** — PNG / JPEG / PPM.
+- **Sharpen** — опциональный unsharp mask; рядом задаётся amount 0–200.
+- **No color correction** — отключает tone curves и цветовую матрицу.
+- **Reset** — сброс настроек.
 - **Smoke** — проверить сканер без движения каретки.
 - **Preview 75 dpi** — полная страница 75 dpi; результат показывается справа.
 - **Preview area** — после preview можно мышью нарисовать прямоугольник;

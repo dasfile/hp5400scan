@@ -6,16 +6,12 @@
 #include <string.h>
 
 #include "cancel.h"
-#include "hp5400.h"
-#include "hp5400_debug.h"
-#include "hp5400_internal.h"
 #include "image.h"
-#include "image_transform.h"
 #include "log.h"
+#include "scan_api.h"
 #include "usb_win32.h"
 
 #define CMD_GETVERSION 0x1200
-#define MM_TO_UNITS(mm) ((int)((mm) * 300.0 / 25.4 + 0.5))
 
 typedef struct {
     int smoke;
@@ -31,7 +27,10 @@ typedef struct {
     double gamma;
     int invert;
     int swap_rb;
+    int no_color;
     int sharpen;
+    int brightness;
+    int contrast;
     const char *output;
 } options_t;
 
@@ -50,11 +49,14 @@ static void usage(const char *argv0)
     printf("  --mode M   color (default), gray, lineart\n");
     printf("  --area     x,y,w,h in millimetres, default 0,0,216,297\n");
     printf("  --output   output file; default scan.png for --scan\n");
-    printf("  --raw      disable tone curves (identity)\n");
+    printf("  --no-color disable tone curves and colour matrix (identity)\n");
+    printf("  --raw      deprecated alias for --no-color\n");
     printf("  --invert   invert 8-bit samples (diagnostic)\n");
     printf("  --gamma N  custom gamma instead of default curves (1.0 = linear)\n");
     printf("  --swap-rb  swap red and blue channels (diagnostic)\n");
     printf("  --sharpen N  unsharp mask amount 0..200, default 0 (off)\n");
+    printf("  --brightness N  -100..100, default 0\n");
+    printf("  --contrast N    -100..100, default 0\n");
     printf("  --verbose  informational logging (default)\n");
     printf("  --debug    libusb debug logging\n");
     printf("  --help     show this help\n");
@@ -155,114 +157,6 @@ static int run_smoke(int debug)
     return 5;
 }
 
-static int run_preview(const options_t *o)
-{
-    THWParams scanner;
-    int rc;
-
-    LOG_WARN("preview will move the scanner carriage; keep the power switch reachable");
-    cancel_reset();
-    hp5400_dbg_start();
-    (void)InitHp5400_internal();
-
-    if (HP5400Open(&scanner, NULL) < 0) {
-        LOG_ERROR("HP5400Open failed");
-        (void)FreeHp5400_internal();
-        return 4;
-    }
-
-    rc = PreviewScan(scanner.iXferHandle);
-    HP5400Close(&scanner);
-    (void)FreeHp5400_internal();
-
-    if (rc < 0) {
-        LOG_ERROR("PreviewScan failed");
-        return 4;
-    }
-
-    if (o->output) {
-        if (!has_png_ext(o->output)) {
-            LOG_ERROR("preview conversion supports only .png output");
-            return 1;
-        }
-        if (image_convert_ppm("output.ppm", o->output, o->mode,
-                              o->sharpen) != 0) {
-            return 4;
-        }
-    }
-
-    LOG_INFO("preview written to %s", o->output ? o->output : "output.ppm");
-    return 0;
-}
-
-static int run_scan(const options_t *o)
-{
-    THWParams scanner;
-    TScanParams params;
-    const char *ppm_path;
-    char temp_ppm[512];
-    int to_png;
-    int rc;
-
-    if (!o->output) {
-        LOG_ERROR("--scan requires an output file");
-        return 1;
-    }
-
-    to_png = has_png_ext(o->output);
-    if (o->mode != IMAGE_MODE_COLOR && !to_png) {
-        LOG_ERROR("gray/lineart modes require .png output");
-        return 1;
-    }
-
-    if (to_png) {
-        snprintf(temp_ppm, sizeof(temp_ppm), "output.ppm");
-        ppm_path = temp_ppm;
-    } else {
-        ppm_path = o->output;
-    }
-
-    memset(&params, 0, sizeof(params));
-    params.iDpi = o->dpi;
-    params.iLpi = o->dpi;
-    params.iLeft = MM_TO_UNITS(o->x_mm);
-    params.iTop = MM_TO_UNITS(o->y_mm);
-    params.iWidth = MM_TO_UNITS(o->w_mm);
-    params.iHeight = MM_TO_UNITS(o->h_mm);
-    params.iColourOffset = 0;
-
-    LOG_WARN("scan will move the scanner carriage; keep the power switch reachable");
-    cancel_reset();
-    LOG_INFO("scan: dpi=%d mode=%d area=%.1f,%.1f %.1fx%.1f mm -> %s",
-             o->dpi, (int)o->mode, o->x_mm, o->y_mm, o->w_mm, o->h_mm,
-             o->output);
-
-    hp5400_dbg_start();
-    (void)InitHp5400_internal();
-
-    if (HP5400Open(&scanner, NULL) < 0) {
-        LOG_ERROR("HP5400Open failed");
-        (void)FreeHp5400_internal();
-        return 4;
-    }
-
-    rc = hp5400_scan(scanner.iXferHandle, &params, &scanner, ppm_path);
-    HP5400Close(&scanner);
-    (void)FreeHp5400_internal();
-
-    if (rc < 0) {
-        LOG_ERROR("hp5400_scan failed");
-        return 4;
-    }
-
-    if (to_png &&
-        image_convert_ppm(ppm_path, o->output, o->mode, o->sharpen) != 0) {
-        return 4;
-    }
-
-    LOG_INFO("scan written to %s", o->output);
-    return 0;
-}
 
 int main(int argc, char **argv)
 {
@@ -330,10 +224,31 @@ int main(int argc, char **argv)
                 return 1;
             }
             o.output = argv[i];
+        } else if (strcmp(argv[i], "--no-color") == 0) {
+            o.no_color = 1;
         } else if (strcmp(argv[i], "--raw") == 0) {
-            o.gamma = 1.0;
-            o.invert = 0;
-            o.swap_rb = 0;
+            /* Deprecated alias: raw here means "no colour correction". */
+            o.no_color = 1;
+        } else if (strcmp(argv[i], "--brightness") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "--brightness requires a value\n");
+                return 1;
+            }
+            o.brightness = atoi(argv[i]);
+            if (o.brightness < -100 || o.brightness > 100) {
+                fprintf(stderr, "invalid --brightness: %s\n", argv[i]);
+                return 1;
+            }
+        } else if (strcmp(argv[i], "--contrast") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "--contrast requires a value\n");
+                return 1;
+            }
+            o.contrast = atoi(argv[i]);
+            if (o.contrast < -100 || o.contrast > 100) {
+                fprintf(stderr, "invalid --contrast: %s\n", argv[i]);
+                return 1;
+            }
         } else if (strcmp(argv[i], "--invert") == 0) {
             o.invert = 1;
         } else if (strcmp(argv[i], "--swap-rb") == 0) {
@@ -384,14 +299,29 @@ int main(int argc, char **argv)
         return run_smoke(o.debug);
     }
 
-    image_transform_set(o.gamma, o.invert, o.swap_rb);
+    {
+        scan_options_t so;
+        scan_options_init(&so);
+        so.dpi = o.dpi;
+        so.mode = o.mode;
+        so.x_mm = o.x_mm;
+        so.y_mm = o.y_mm;
+        so.w_mm = o.w_mm;
+        so.h_mm = o.h_mm;
+        so.gamma = o.gamma;
+        so.invert = o.invert;
+        so.swap_rb = o.swap_rb;
+        so.no_color = o.no_color;
+        so.sharpen = o.sharpen;
+        so.brightness = o.brightness;
+        so.contrast = o.contrast;
 
-    if (o.preview) {
-        return run_preview(&o);
-    }
+        if (o.preview) {
+            so.output = o.output ? o.output : "preview.png";
+            return scan_api_preview(&so);
+        }
 
-    if (!o.output) {
-        o.output = "scan.png";
+        so.output = o.output ? o.output : "scan.png";
+        return scan_api_scan(&so);
     }
-    return run_scan(&o);
 }

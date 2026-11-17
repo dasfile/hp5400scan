@@ -1092,6 +1092,10 @@ if (!(Test-Path scan.png)) { throw "no scan.png" }
 - GIMP plug-in установлен в профиль и зарегистрирован в `pluginrc`.
 - GUI: live-лог каждые 500 мс, профили A4/Photo/Preview, Smoke, timestamp-output.
 - GUI Cancel проверен: named event доходит до CLI, скан отменяется.
+- Добавлен `scan_api` — общий слой сканирования для CLI и будущего GUI.
+- `--no-color` вместо `--raw`; JPEG, `--brightness`, `--contrast`.
+- GUI: No color correction, sharpen amount, format selector, Reset.
+- Preview: page aspect и вертикальная ориентация исправлены.
 
 ---
 
