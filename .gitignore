@@ -36,6 +36,13 @@
 *.dll
 *.exe
 
+# Local colour references and patch scans
+/patches/
+/ral.csv
+/ncs.csv
+/pantone.csv
+*.local.csv
+
 # Python
 *.pyc
 __pycache__/

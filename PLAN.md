@@ -1248,10 +1248,19 @@ hp5400scan-v0.1.0-win64.zip
 - [x] При ICC встроенные tone-curves выключаются: профиль описывает всю цепочку.
 - [x] Порядок: сенсор → ICC input → sRGB → brightness/contrast → sharpen → запись.
 - [x] Встраивание sRGB-тега: PNG `sRGB`+`gAMA`+`cHRM`, JPEG `APP2`.
-- [ ] `hp5400profile build/check` v1: плашки отдельными сканами + CSV
-      (`name,file,r,g,b` или `name,L,a,b`, необязательные `x_mm,y_mm,w_mm,h_mm`),
-      матрица 3×3 + TRC, отчёт ΔE00, `--selftest`.
-- [ ] `tools/profile/scan_patches.ps1` — съёмка плашек по координатам из CSV.
+- [ ] `hp5400profile build/check` v1:
+      - файлы `patches\RAL_1003.png`, повторы `_1/_2` усредняются по коду;
+      - CSV `code;L;a;b` или `code;R;G;B`; разделитель `;`/`,`; десятичная
+        точка/запятая; `# illuminant=D65|D50`, `# observer=2|10`,
+        `# source=...`; строки без файлов и файлы без строк — в отчёт;
+      - без CSV — fallback из имени `..._R-G-B.png` (sRGB/D65);
+      - среднее по центральным 60%, матрица 3×3 + TRC, отчёт ΔE00,
+        контроль клиппинга, `--selftest`;
+      - профиль именуется с датой (`ral-YYYY-MM-DD.icc`); профиль привязан
+        к экземпляру/лампе.
+- [ ] `hp5400profile template --codes ...` — скелет CSV без значений.
+- [ ] `tools/profile/scan_patches.ps1` — только для съёмки листа/по координатам
+      (для покадровой съёмки рамкой GUI не нужен).
 - [x] `docs/color.md`: цепочка, методика профилирования, ожидания по ΔE,
       лицензии RAL/NCS/Pantone (таблицы только локально, в git не коммитить).
 - [ ] Позже: `--model clut` (3D-LUT), 16-битный захват/вывод (libpng),
