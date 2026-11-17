@@ -1,7 +1,7 @@
 # PLAN.md — hp5400scan: user-space сканер HP ScanJet 5400c / 5470c для Windows 10 x64
 
 > **Лицензия проекта:** GPL-2.0-or-later (GPLv2+).
-> **Статус:** v0.1.0: публикационный пакет, лицензия, install docs; GUI/GIMP готовы.
+> **Статус:** v0.1.0 release candidate: цвет = VM, GUI preview + область, GIMP, пакет и CI.
 > **Дата обновления:** 2026-11-17.
 > **Текущая точка:** Публикация v0.1.0.
 > **Следующее действие:** проверить Release zip и GitHub Actions; добавить реальные скриншоты Zadig/GIMP.
@@ -1124,7 +1124,7 @@ if (!(Test-Path scan.png)) { throw "no scan.png" }
 - [x] `scan_preview.bat`, `scan_document.bat`, `scan_photo.bat`.
 - [x] `tools/package_release.ps1` → `dist/hp5400scan-v0.1.0-win64.zip`.
 - [x] GitHub Actions: `.github/workflows/build.yml`, `release.yml`.
-- [x] Release zip собран: `dist/hp5400scan-v0.1.0-win64.zip` (~200 KB).
+- [x] Release zip собран: `dist/hp5400scan-v0.1.0-win64.zip` (~413 KB).
 - [x] `hp5400scan.exe --smoke` из распакованного release работает.
 - [ ] Заменить SVG-схемы Zadig/GIMP на реальные скриншоты (если есть).
 - [ ] Проверить Release zip на чистой Windows 10/11 x64.
