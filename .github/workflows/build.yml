@@ -24,12 +24,20 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-libusb
+            mingw-w64-ucrt-x86_64-lcms2
 
       - name: Stage libusb
         run: |
           mkdir -p third_party/libusb/lib third_party/libusb/include/libusb-1.0
           cp /ucrt64/lib/libusb-1.0.a third_party/libusb/lib/
           cp /ucrt64/include/libusb-1.0/libusb.h third_party/libusb/include/libusb-1.0/
+
+      - name: Stage lcms2
+        run: |
+          mkdir -p third_party/lcms2/lib third_party/lcms2/include
+          cp /ucrt64/lib/liblcms2.a third_party/lcms2/lib/ || true
+          cp /ucrt64/include/lcms2.h third_party/lcms2/include/ || true
+          cp /ucrt64/include/lcms2_plugin.h third_party/lcms2/include/ || true
 
       - name: Configure
         run: |

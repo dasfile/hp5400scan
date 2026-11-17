@@ -44,6 +44,12 @@ First public release.
 - Optional `--sharpen` unsharp mask with configurable amount, off by default.
 - `--no-color` replaces the misleading `--raw` (`--raw` kept as alias).
 - JPEG output (`.jpg`/`.jpeg`) and `--brightness` / `--contrast`.
+- Colour management: optional static lcms2 2.16 with three explicit modes
+  (`Built-in curves`, `No correction (raw)`, input `ICC`), plus `--icc`,
+  `--icc-intent`, `--no-srgb-tag` and `--export-icc`. Output PNG/JPEG files are
+  tagged as sRGB by default.
+- GUI: `Color` combo replaces the `No color correction` checkbox; profiles are
+  discovered next to the exe and the choice is stored in `hp5400gui.ini`.
 - Shared `scan_api` layer for CLI and future GUI direct use.
 - GUI: No color correction, sharpen amount, format selector, Reset.
 - GUI preview: page aspect, vertical orientation fix, area selection.

@@ -42,7 +42,10 @@ cmake --build build -j
 - **Browse...** — выбрать выходной файл.
 - **Format** — PNG / JPEG / PPM.
 - **Sharpen** — опциональный unsharp mask; рядом задаётся amount 0–200.
-- **No color correction** — отключает встроенные tone curves (identity).
+- **Color** — `Built-in curves` (по умолчанию), `No correction (raw)` или
+  `ICC: <file>`; `...` выбирает `.icc`. При ICC встроенные curves
+  отключаются, результат конвертируется в sRGB и тегируется. Выбор хранится
+  в `hp5400gui.ini`. Подробнее — `docs/color.md`.
 - **Reset** — сброс настроек.
 - **Smoke** — проверить сканер без движения каретки.
 - **Preview 75 dpi** — полная страница 75 dpi; результат показывается справа.

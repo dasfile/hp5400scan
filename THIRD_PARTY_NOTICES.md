@@ -29,6 +29,17 @@ The release binaries link libusb statically. The libusb source is not committed
 to this repository; `tools/build_libusb.ps1` downloads and builds it. The
 libusb license text is available in the libusb source distribution.
 
+## Little CMS (lcms2)
+
+- Project: <https://github.com/mm2/Little-CMS>
+- Version: 2.16
+- License: **MIT** (see `LICENSES/lcms2-MIT.txt`)
+
+The release binaries link lcms2 statically. The lcms2 source is not committed;
+`tools/build_lcms2.ps1` downloads and builds it. ICC support is optional: if
+lcms2 is missing, CMake builds the scanner without it (`Built-in curves` and
+`No correction (raw)` still work).
+
 ## stb_image_write
 
 - Project: <https://github.com/nothings/stb>

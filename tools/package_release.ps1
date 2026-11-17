@@ -18,6 +18,9 @@ $List = Join-Path $Root 'packaging\release-files.txt'
 & (Join-Path $PSScriptRoot 'build_libusb.ps1')
 if ($LASTEXITCODE -ne 0) { throw "libusb build failed" }
 
+& (Join-Path $PSScriptRoot 'build_lcms2.ps1')
+if ($LASTEXITCODE -ne 0) { throw "lcms2 build failed" }
+
 if (Test-Path $Build) { Remove-Item -Recurse -Force $Build }
 if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
 New-Item -ItemType Directory -Force $Stage | Out-Null

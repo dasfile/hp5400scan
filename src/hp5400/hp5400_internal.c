@@ -71,6 +71,7 @@
 
 #include "cancel.h"		/* PORT: Ctrl+C handling */
 #include "image_transform.h"	/* PORT: diagnostic color transform */
+#include "color.h"		/* PORT: ICC input transform */
 #include "hp5400.h"
 #include "hp5400_xfer.h"
 #include "hp5400_internal.h"
@@ -869,6 +870,7 @@ DoScan (int iHandle, struct ScanRequest *req, const char *filename, int code,
 
       CircBufferGetLine (iHandle, &HWParams.pipe, buffer);
       image_transform_apply (pixels, lineBytes);
+      color_apply_line (pixels, lineBytes);
 
       fwrite (buffer, lineBytes, 1, file);
 

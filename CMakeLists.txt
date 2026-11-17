@@ -17,11 +17,26 @@ if(NOT EXISTS "${LIBUSB_LIB}")
     "Run tools/build_libusb.ps1 first.")
 endif()
 
+option(HP5400_WITH_LCMS2 "Build with Little CMS ICC support" ON)
+set(LCMS2_ROOT "${CMAKE_SOURCE_DIR}/third_party/lcms2")
+set(LCMS2_INCLUDE "${LCMS2_ROOT}/include")
+set(LCMS2_LIB "${LCMS2_ROOT}/lib/liblcms2.a")
+
+if(HP5400_WITH_LCMS2 AND EXISTS "${LCMS2_LIB}")
+  message(STATUS "lcms2: ${LCMS2_LIB}")
+elseif(HP5400_WITH_LCMS2)
+  message(WARNING
+    "lcms2 static library not found: ${LCMS2_LIB}\n"
+    "ICC support disabled; run tools/build_lcms2.ps1 to enable it.")
+  set(HP5400_WITH_LCMS2 OFF)
+endif()
+
 add_executable(hp5400scan
   src/main.c
   src/log.c
   src/cancel.c
   src/image.c
+  src/color.c
   src/image_transform.c
   src/usb_win32.c
   src/sane_usb_shim.c
@@ -38,6 +53,12 @@ target_include_directories(hp5400scan PRIVATE
   third_party/stb
   "${LIBUSB_INCLUDE}"
 )
+
+if(HP5400_WITH_LCMS2)
+  target_include_directories(hp5400scan PRIVATE "${LCMS2_INCLUDE}")
+  target_compile_definitions(hp5400scan PRIVATE HP5400_HAVE_LCMS2=1)
+  target_link_libraries(hp5400scan PRIVATE "${LCMS2_LIB}")
+endif()
 
 target_compile_definitions(hp5400scan PRIVATE
   STANDALONE
@@ -70,6 +91,10 @@ add_executable(hp5400gui WIN32
 target_compile_definitions(hp5400gui PRIVATE
   HP5400SCAN_VERSION="${PROJECT_VERSION}"
 )
+
+if(HP5400_WITH_LCMS2)
+  target_compile_definitions(hp5400gui PRIVATE HP5400_HAVE_LCMS2=1)
+endif()
 
 target_compile_options(hp5400gui PRIVATE
   -Wall

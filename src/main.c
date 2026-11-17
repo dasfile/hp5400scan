@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "cancel.h"
+#include "color.h"
 #include "image.h"
 #include "log.h"
 #include "scan_api.h"
@@ -42,6 +43,10 @@ typedef struct {
     int color_offset;
     int area_unit;
     const char *output;
+    const char *icc;
+    int icc_intent;
+    int no_srgb_tag;
+    const char *export_icc;
 } options_t;
 
 static void usage(const char *argv0)
@@ -72,6 +77,10 @@ static void usage(const char *argv0)
     printf("  --brightness N  -100..100, default 0\n");
     printf("  --contrast N    -100..100, default 0\n");
     printf("  --color-offset N  experimental colour line offset, default 0\n");
+    printf("  --icc FILE       input ICC profile: curves off, convert to sRGB\n");
+    printf("  --icc-intent M   perceptual|relative|saturation|absolute (default relative)\n");
+    printf("  --no-srgb-tag    do not embed sRGB metadata into PNG/JPEG\n");
+    printf("  --export-icc F   write built-in tone curves as an ICC profile and exit\n");
     printf("  --dry-run  print resolved scan parameters and exit (no hardware)\n");
     printf("  --vid/--pid  override USB IDs for --doctor (default 03F0, both PIDs)\n");
     printf("  --verbose  informational logging (default)\n");
@@ -220,6 +229,7 @@ int main(int argc, char **argv)
     o.w_mm = 216.0;
     o.h_mm = 297.0;
     o.gamma = 0.0; /* use default per-channel curves */
+    o.icc_intent = 1; /* relative colorimetric */
 
     log_set_level(LOG_LEVEL_INFO);
     cancel_init();
@@ -318,6 +328,37 @@ int main(int argc, char **argv)
                         argv[i]);
                 return 1;
             }
+        } else if (strcmp(argv[i], "--icc") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "--icc requires a profile path\n");
+                return 1;
+            }
+            o.icc = argv[i];
+        } else if (strcmp(argv[i], "--icc-intent") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "--icc-intent requires a value\n");
+                return 1;
+            }
+            if (strcmp(argv[i], "perceptual") == 0) {
+                o.icc_intent = 0;
+            } else if (strcmp(argv[i], "relative") == 0) {
+                o.icc_intent = 1;
+            } else if (strcmp(argv[i], "saturation") == 0) {
+                o.icc_intent = 2;
+            } else if (strcmp(argv[i], "absolute") == 0) {
+                o.icc_intent = 3;
+            } else {
+                fprintf(stderr, "invalid --icc-intent: %s\n", argv[i]);
+                return 1;
+            }
+        } else if (strcmp(argv[i], "--no-srgb-tag") == 0) {
+            o.no_srgb_tag = 1;
+        } else if (strcmp(argv[i], "--export-icc") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "--export-icc requires a file name\n");
+                return 1;
+            }
+            o.export_icc = argv[i];
         } else if (strcmp(argv[i], "--output") == 0) {
             if (++i >= argc) {
                 fprintf(stderr, "--output requires a file name\n");
@@ -378,6 +419,10 @@ int main(int argc, char **argv)
             usage(argv[0]);
             return 1;
         }
+    }
+
+    if (o.export_icc) {
+        return color_export_default_icc(o.export_icc) == 0 ? 0 : 1;
     }
 
     actions = o.smoke + o.preview + o.scan + o.doctor;
@@ -445,6 +490,9 @@ int main(int argc, char **argv)
         so.brightness = o.brightness;
         so.contrast = o.contrast;
         so.color_offset = o.color_offset;
+        so.icc = o.icc;
+        so.icc_intent = o.icc_intent;
+        so.no_srgb_tag = o.no_srgb_tag;
 
         if (o.preview) {
             so.output = o.output ? o.output : "preview.png";

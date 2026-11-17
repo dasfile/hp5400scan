@@ -1235,29 +1235,24 @@ hp5400scan-v0.1.0-win64.zip
 ### B-2. Цвет: input ICC → sRGB
 
 Согласованный план (детали — в обсуждении, восстановить при возврате):
-- [ ] lcms2 (MIT) статически в сборке; `HP5400_WITH_LCMS2` (опционально:
+- [x] lcms2 2.16 (MIT) статически в сборке; `HP5400_WITH_LCMS2` (опционально:
       без lcms2 работают `Built-in curves` и `No correction`).
-- [ ] Явные режимы цвета в GUI (вместо чекбокса): `Built-in curves` (по
-      умолчанию, curves из кода), `No correction (raw)` (identity),
-      `ICC: <file>` (curves off + конвертация в sRGB). Пустого состояния нет;
-      чекбокс `No color correction` убирается, чтобы не было двух источников
-      правды.
-- [ ] `--icc FILE`, `--icc-intent`, `--no-srgb-tag`; `--icc` подразумевает
-      curves off. Приоритет дефолтного профиля: `--icc` → `HP5400SCAN_ICC` →
-      `hp5400c.icc` рядом с exe (файл только предлагается в списке, не
-      подменяет `Built-in curves` молча).
-- [ ] `--export-icc FILE` — выгрузка встроенных curves в matrix-shaper `.icc`
-      (TRC = curves, цветности sRGB) как опциональный артефакт для GIMP.
-- [ ] Выбор режима/пути запоминается в `hp5400gui.ini`; при пропаже файла —
+- [x] Явные режимы цвета в GUI: `Built-in curves`, `No correction (raw)`,
+      `ICC: <file>`; чекбокс `No color correction` убран.
+- [x] `--icc FILE`, `--icc-intent`, `--no-srgb-tag`; `--icc` подразумевает
+      curves off.
+- [ ] Переменная `HP5400SCAN_ICC` как дополнительный источник профиля.
+- [x] `--export-icc FILE` — выгрузка встроенных curves в matrix-shaper `.icc`.
+- [x] Выбор режима/пути запоминается в `hp5400gui.ini`; при пропаже файла —
       откат на `Built-in curves` с сообщением в лог.
-- [ ] При ICC встроенные tone-curves выключаются: профиль описывает всю цепочку.
-- [ ] Порядок: сенсор → ICC input → sRGB → brightness/contrast → sharpen → запись.
-- [ ] Встраивание sRGB-тега: PNG `sRGB`+`gAMA`+`cHRM`, JPEG `APP2`.
+- [x] При ICC встроенные tone-curves выключаются: профиль описывает всю цепочку.
+- [x] Порядок: сенсор → ICC input → sRGB → brightness/contrast → sharpen → запись.
+- [x] Встраивание sRGB-тега: PNG `sRGB`+`gAMA`+`cHRM`, JPEG `APP2`.
 - [ ] `hp5400profile build/check` v1: плашки отдельными сканами + CSV
       (`name,file,r,g,b` или `name,L,a,b`, необязательные `x_mm,y_mm,w_mm,h_mm`),
       матрица 3×3 + TRC, отчёт ΔE00, `--selftest`.
 - [ ] `tools/profile/scan_patches.ps1` — съёмка плашек по координатам из CSV.
-- [ ] `docs/color.md`: цепочка, методика профилирования, ожидания по ΔE,
+- [x] `docs/color.md`: цепочка, методика профилирования, ожидания по ΔE,
       лицензии RAL/NCS/Pantone (таблицы только локально, в git не коммитить).
 - [ ] Позже: `--model clut` (3D-LUT), 16-битный захват/вывод (libpng),
       совместимость с ArgyllCMS.

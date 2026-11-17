@@ -23,6 +23,9 @@ typedef struct {
     int brightness;
     int contrast;
     int color_offset;
+    const char *icc;
+    int icc_intent;
+    int no_srgb_tag;
 } scan_options_t;
 
 void scan_options_init(scan_options_t *opts);

@@ -9,10 +9,17 @@
 /third_party/libusb-1.0.30/
 /third_party/libusb-1.0.30.tar.bz2
 
+# Little CMS (recreated by tools/build_lcms2.ps1)
+/third_party/lcms2/
+/third_party/lcms2-build/
+/third_party/lcms2-2.16/
+/third_party/lcms2-2.16.tar.gz
+
 # Scan output
 *.ppm
 *.pgm
 *.dat
+*.icc
 *.png
 *.jpg
 *.jpeg

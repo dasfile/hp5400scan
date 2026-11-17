@@ -92,3 +92,16 @@ void image_transform_apply(unsigned char *data, int len)
         data[i] = g_lut[i % 3][data[i]];
     }
 }
+
+void image_transform_default_lut(unsigned char out[3][256])
+{
+    for (int c = 0; c < 3; ++c) {
+        for (int i = 0; i < 256; ++i) {
+            double out_v = g_default_curves[c].scale *
+                               pow((double)i / 255.0,
+                                   g_default_curves[c].gamma) +
+                           g_default_curves[c].offset;
+            out[c][i] = clamp_byte(out_v);
+        }
+    }
+}

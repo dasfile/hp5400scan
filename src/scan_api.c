@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include "cancel.h"
+#include "color.h"
 #include "hp5400.h"
 #include "hp5400_debug.h"
 #include "hp5400_internal.h"
@@ -31,6 +32,9 @@ void scan_options_init(scan_options_t *opts)
     opts->brightness = 0;
     opts->contrast = 0;
     opts->color_offset = 0;
+    opts->icc = NULL;
+    opts->icc_intent = 1; /* relative colorimetric */
+    opts->no_srgb_tag = 0;
 }
 
 static int has_image_ext(const char *path)
@@ -43,7 +47,7 @@ static int has_image_ext(const char *path)
 
 static void apply_transform(const scan_options_t *opts)
 {
-    if (opts->no_color) {
+    if ((opts->icc && opts->icc[0]) || opts->no_color) {
         image_transform_set(1.0, 0, 0);
     } else {
         image_transform_set(opts->gamma, opts->invert, opts->swap_rb);
@@ -61,6 +65,9 @@ int scan_api_preview(const scan_options_t *opts)
 
     LOG_WARN("preview will move the scanner carriage; keep the power switch reachable");
     apply_transform(opts);
+    if (color_begin(opts->icc, opts->icc_intent) != 0) {
+        return 4;
+    }
     cancel_reset();
     hp5400_dbg_start();
     (void)InitHp5400_internal();
@@ -68,6 +75,7 @@ int scan_api_preview(const scan_options_t *opts)
     if (HP5400Open(&scanner, NULL) < 0) {
         LOG_ERROR("HP5400Open failed");
         (void)FreeHp5400_internal();
+        color_end();
         return 4;
     }
 
@@ -77,6 +85,7 @@ int scan_api_preview(const scan_options_t *opts)
 
     if (rc < 0) {
         LOG_ERROR("PreviewScan failed");
+        color_end();
         return 4;
     }
 
@@ -84,6 +93,7 @@ int scan_api_preview(const scan_options_t *opts)
         if (image_convert_ppm("output.ppm", opts->output, opts->mode,
                               opts->sharpen, opts->brightness,
                               opts->contrast) != 0) {
+            color_end();
             return 4;
         }
     } else if (_stricmp(strrchr(opts->output, '.') ? strrchr(opts->output, '.') : "",
@@ -92,13 +102,19 @@ int scan_api_preview(const scan_options_t *opts)
             !CopyFileA("output.ppm", opts->output, FALSE)) {
             LOG_ERROR("CopyFile(%s) failed: %lu", opts->output,
                       (unsigned long)GetLastError());
+            color_end();
             return 4;
         }
     } else {
         LOG_ERROR("preview output must be .png, .jpg or .ppm");
+        color_end();
         return 1;
     }
 
+    if (!opts->no_srgb_tag) {
+        (void)color_tag_srgb(opts->output);
+    }
+    color_end();
     LOG_INFO("preview written to %s", opts->output);
     return 0;
 }
@@ -148,6 +164,9 @@ int scan_api_scan(const scan_options_t *opts)
              opts->w_mm, opts->h_mm, opts->output);
 
     apply_transform(opts);
+    if (color_begin(opts->icc, opts->icc_intent) != 0) {
+        return 4;
+    }
     cancel_reset();
     hp5400_dbg_start();
     (void)InitHp5400_internal();
@@ -155,6 +174,7 @@ int scan_api_scan(const scan_options_t *opts)
     if (HP5400Open(&scanner, NULL) < 0) {
         LOG_ERROR("HP5400Open failed");
         (void)FreeHp5400_internal();
+        color_end();
         return 4;
     }
 
@@ -164,6 +184,7 @@ int scan_api_scan(const scan_options_t *opts)
 
     if (rc < 0) {
         LOG_ERROR("hp5400_scan failed");
+        color_end();
         return 4;
     }
 
@@ -171,10 +192,15 @@ int scan_api_scan(const scan_options_t *opts)
         if (image_convert_ppm(ppm_path, opts->output, opts->mode,
                               opts->sharpen, opts->brightness,
                               opts->contrast) != 0) {
+            color_end();
             return 4;
         }
     }
 
+    if (!opts->no_srgb_tag) {
+        (void)color_tag_srgb(opts->output);
+    }
+    color_end();
     LOG_INFO("scan written to %s", opts->output);
     return 0;
 }

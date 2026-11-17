@@ -27,6 +27,9 @@
 - `hp5400scan.exe` — CLI: `--smoke`, `--preview`, `--scan`, `--doctor`,
   `--version` (полный список — `--help`);
 - `hp5400gui.exe` — WinAPI GUI с профилями, preview и областью выделения;
+- режимы цвета: `Built-in curves`, `No correction (raw)` или свой `.icc`
+  (конвертация в sRGB, тег в PNG/JPEG);
+- `hp5400scan.exe --export-icc` — выгрузить встроенные curves в ICC;
 - `diagnose.bat` — проверка драйвера/USB без движения каретки;
 - `scan_document.bat`, `scan_photo.bat`, `scan_preview.bat`;
 - GIMP 2.10 Python-Fu плагин (`tools/gimp`, установка —

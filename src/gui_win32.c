@@ -44,6 +44,8 @@
 #define IDC_LOCKSIZE   1026
 #define IDC_X          1027
 #define IDC_Y          1028
+#define IDC_COLOR      1029
+#define IDC_ICCBROWSE  1030
 
 #define PREVIEW_RULER  32
 
@@ -78,7 +80,8 @@ static HWND g_output;
 static HWND g_profile;
 static HWND g_sharpen;
 static HWND g_sharpamt;
-static HWND g_nocolor;
+static HWND g_color;
+static HWND g_icc_browse;
 static HWND g_format;
 static HWND g_units;
 static HWND g_preset;
@@ -98,6 +101,13 @@ static DWORD g_log_offset;
 static int g_last_kind;
 static int g_startup_checked;
 static int g_sync_edits;   /* suppress EN_CHANGE preset reset while syncing */
+
+#define MAX_ICC_PROFILES 32
+#define ICC_PATH_MAX (MAX_PATH * 2)
+static char g_icc_paths[MAX_ICC_PROFILES][ICC_PATH_MAX];
+static int g_icc_count;
+static int g_color_mode;   /* 0 built-in curves, 1 raw, 2 ICC profile */
+static char g_icc_path[ICC_PATH_MAX];
 
 static unsigned char *g_prev_rgb;
 static int g_prev_w;
@@ -1009,6 +1019,8 @@ static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
 }
 
 static void make_default_output(char *buf, int size);
+static void refresh_color_list(void);
+static void load_gui_settings(void);
 
 static void create_controls(void)
 {
@@ -1101,8 +1113,14 @@ static void create_controls(void)
                              680, 88, 80, 24, IDC_SHARPEN);
     g_sharpamt = make_control("EDIT", "50", ES_NUMBER | WS_BORDER,
                               765, 88, 45, 24, IDC_SHARPAMT);
-    g_nocolor = make_control("BUTTON", "No color correction", BS_AUTOCHECKBOX,
-                             820, 88, 150, 24, IDC_NOCOLOR);
+    make_control("STATIC", "Color:", SS_LEFT, 820, 124, 45, 20, 0);
+    g_color = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
+                           868, 120, 170, 260, IDC_COLOR);
+    g_icc_browse = make_control("BUTTON", "...", BS_PUSHBUTTON,
+                                1044, 120, 40, 24, IDC_ICCBROWSE);
+#ifndef HP5400_HAVE_LCMS2
+    EnableWindow(g_icc_browse, FALSE);
+#endif
     make_control("BUTTON", "Reset", BS_PUSHBUTTON,
                  1000, 86, 90, 30, IDC_RESET);
     EnableWindow(g_btn_cancel, FALSE);
@@ -1135,6 +1153,9 @@ static void create_controls(void)
     if (g_preview && g_font) {
         SendMessageA(g_preview, WM_SETFONT, (WPARAM)g_font, TRUE);
     }
+
+    refresh_color_list();
+    load_gui_settings();
 
     append_log("hp5400scan GUI ready\r\n");
 }
@@ -1232,6 +1253,198 @@ static void force_extension(char *path, int size, const char *ext)
     }
 }
 
+#ifdef HP5400_HAVE_LCMS2
+#define GUI_ICC_AVAILABLE 1
+#else
+#define GUI_ICC_AVAILABLE 0
+#endif
+
+static void gui_ini_path(char *buf, size_t size)
+{
+    snprintf(buf, size, "%s\\hp5400gui.ini", g_exe_dir);
+}
+
+static void save_gui_settings(void)
+{
+    char path[MAX_PATH + 32];
+    FILE *f;
+
+    gui_ini_path(path, sizeof(path));
+    f = fopen(path, "w");
+    if (!f) {
+        return;
+    }
+    fprintf(f, "[color]\n");
+    fprintf(f, "mode=%s\n",
+            g_color_mode == 1 ? "raw" :
+            (g_color_mode == 2 ? "icc" : "builtin"));
+    if (g_icc_path[0]) {
+        fprintf(f, "icc=%s\n", g_icc_path);
+    }
+    fclose(f);
+}
+
+static void refresh_color_list(void)
+{
+    WIN32_FIND_DATAA fd;
+    HANDLE find;
+    char pattern[MAX_PATH + 32];
+
+    if (!g_color) {
+        return;
+    }
+    g_icc_count = 0;
+    SendMessageA(g_color, CB_RESETCONTENT, 0, 0);
+    SendMessageA(g_color, CB_ADDSTRING, 0, (LPARAM)"Built-in curves");
+    SendMessageA(g_color, CB_ADDSTRING, 0, (LPARAM)"No correction (raw)");
+
+#if GUI_ICC_AVAILABLE
+    snprintf(pattern, sizeof(pattern), "%s\\*.icc", g_exe_dir);
+    find = FindFirstFileA(pattern, &fd);
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+                g_icc_count >= MAX_ICC_PROFILES) {
+                continue;
+            }
+            snprintf(g_icc_paths[g_icc_count], ICC_PATH_MAX, "%s\\%s",
+                     g_exe_dir, fd.cFileName);
+            SendMessageA(g_color, CB_ADDSTRING, 0, (LPARAM)fd.cFileName);
+            ++g_icc_count;
+        } while (FindNextFileA(find, &fd));
+        FindClose(find);
+    }
+#else
+    (void)pattern;
+    (void)find;
+    (void)fd;
+#endif
+}
+
+static const char *gui_base_name(const char *path)
+{
+    const char *slash = strrchr(path, '\\');
+    const char *slash2 = strrchr(path, '/');
+    if (slash2 > slash) {
+        slash = slash2;
+    }
+    return slash ? slash + 1 : path;
+}
+
+static void select_color_mode(int mode, const char *path)
+{
+    char log[360];
+    int index = 0;
+
+    if (mode == 2 && (!GUI_ICC_AVAILABLE || !path || !*path)) {
+        mode = 0;
+    }
+
+    if (mode == 2) {
+        int found = -1;
+        for (int i = 0; i < g_icc_count; ++i) {
+            if (_stricmp(g_icc_paths[i], path) == 0) {
+                found = i;
+                break;
+            }
+        }
+        if (found < 0 && g_icc_count < MAX_ICC_PROFILES) {
+            snprintf(g_icc_paths[g_icc_count], ICC_PATH_MAX, "%s", path);
+            SendMessageA(g_color, CB_ADDSTRING, 0, (LPARAM)gui_base_name(path));
+            found = g_icc_count;
+            ++g_icc_count;
+        }
+        if (found < 0) {
+            mode = 0;
+        } else {
+            snprintf(g_icc_path, ICC_PATH_MAX, "%s", path);
+            index = 2 + found;
+        }
+    }
+
+    if (mode != 2) {
+        g_icc_path[0] = '\0';
+    }
+    g_color_mode = mode;
+    if (g_color) {
+        SendMessageA(g_color, CB_SETCURSEL, (WPARAM)index, 0);
+    }
+
+    if (mode == 1) {
+        snprintf(log, sizeof(log), "[COLOR] no correction (raw)\r\n");
+    } else if (mode == 2) {
+        snprintf(log, sizeof(log), "[COLOR] ICC: %s\r\n", gui_base_name(path));
+    } else {
+        snprintf(log, sizeof(log), "[COLOR] built-in curves\r\n");
+    }
+    append_log(log);
+    save_gui_settings();
+}
+
+static void browse_icc(void)
+{
+    OPENFILENAMEA ofn;
+    char file[ICC_PATH_MAX] = "";
+    static const char filter[] =
+        "ICC profiles\0*.icc\0All files\0*.*\0";
+
+    memset(&ofn, 0, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = g_hwnd;
+    ofn.lpstrFilter = filter;
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = sizeof(file);
+    ofn.lpstrDefExt = "icc";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+
+    if (GetOpenFileNameA(&ofn)) {
+        select_color_mode(2, file);
+    }
+}
+
+static void load_gui_settings(void)
+{
+    char path[MAX_PATH + 32];
+    char line[1024];
+    char mode[32] = "";
+    char icc[ICC_PATH_MAX] = "";
+    FILE *f;
+
+    gui_ini_path(path, sizeof(path));
+    f = fopen(path, "r");
+    if (!f) {
+        select_color_mode(0, NULL);
+        return;
+    }
+
+    while (fgets(line, sizeof(line), f)) {
+        char *nl = strchr(line, '\n');
+        if (nl) {
+            *nl = '\0';
+        }
+        if (strncmp(line, "mode=", 5) == 0) {
+            snprintf(mode, sizeof(mode), "%.*s", (int)sizeof(mode) - 1, line + 5);
+        } else if (strncmp(line, "icc=", 4) == 0) {
+            snprintf(icc, sizeof(icc), "%.*s", (int)sizeof(icc) - 1, line + 4);
+        }
+    }
+    fclose(f);
+
+    if (strcmp(mode, "raw") == 0) {
+        select_color_mode(1, NULL);
+    } else if (strcmp(mode, "icc") == 0 && icc[0] &&
+               file_exists(icc) && GUI_ICC_AVAILABLE) {
+        select_color_mode(2, icc);
+    } else {
+        if (strcmp(mode, "icc") == 0) {
+            append_log("[COLOR] profile missing or ICC support disabled; "
+                       "using built-in curves\r\n");
+        }
+        select_color_mode(0, NULL);
+    }
+}
+
+
 static void start_scan(int kind)
 {
     char dpi[32];
@@ -1298,7 +1511,7 @@ static void start_scan(int kind)
 
     {
         char sharp[64] = "";
-        char nocolor[32] = "";
+        char color_flags[1024] = "";
         if (SendMessageA(g_sharpen, BM_GETCHECK, 0, 0) == BST_CHECKED) {
             char amount[32];
             int n;
@@ -1308,8 +1521,11 @@ static void start_scan(int kind)
             if (n > 200) n = 200;
             snprintf(sharp, sizeof(sharp), " --sharpen %d", n);
         }
-        if (SendMessageA(g_nocolor, BM_GETCHECK, 0, 0) == BST_CHECKED) {
-            snprintf(nocolor, sizeof(nocolor), " --no-color");
+        if (g_color_mode == 1) {
+            snprintf(color_flags, sizeof(color_flags), " --no-color");
+        } else if (g_color_mode == 2 && g_icc_path[0]) {
+            snprintf(color_flags, sizeof(color_flags), " --icc \"%s\"",
+                     g_icc_path);
         }
 
         if (kind == 2) {
@@ -1319,13 +1535,13 @@ static void start_scan(int kind)
         } else if (kind == 1) {
             snprintf(cmd, sizeof(cmd),
                      "\"%s\" --preview --output \"%s\" --verbose%s%s",
-                     find_exe(), output, sharp, nocolor);
+                     find_exe(), output, sharp, color_flags);
         } else {
             snprintf(cmd, sizeof(cmd),
                      "\"%s\" --scan --dpi %s --mode %s --area %s "
                      "--area-unit %s --output \"%s\" --verbose%s%s",
                      find_exe(), dpi, mode, area,
-                     unit_name(current_unit()), output, sharp, nocolor);
+                     unit_name(current_unit()), output, sharp, color_flags);
         }
     }
 
@@ -1628,6 +1844,17 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
             }
             return 0;
         }
+        if (LOWORD(wparam) == IDC_COLOR && HIWORD(wparam) == CBN_SELCHANGE) {
+            int idx = (int)SendMessageA(g_color, CB_GETCURSEL, 0, 0);
+            if (idx == 0) {
+                select_color_mode(0, NULL);
+            } else if (idx == 1) {
+                select_color_mode(1, NULL);
+            } else if (idx >= 2 && idx - 2 < g_icc_count) {
+                select_color_mode(2, g_icc_paths[idx - 2]);
+            }
+            return 0;
+        }
         if (HIWORD(wparam) == EN_CHANGE && !g_sync_edits &&
             (LOWORD(wparam) == IDC_AREA || LOWORD(wparam) == IDC_X ||
              LOWORD(wparam) == IDC_Y)) {
@@ -1680,6 +1907,9 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
             case IDC_AREAAPPLY:
                 apply_area_text();
                 break;
+            case IDC_ICCBROWSE:
+                browse_icc();
+                break;
             case IDC_LOCKSIZE:
                 append_log(SendMessageA(g_lock, BM_GETCHECK, 0, 0) == BST_CHECKED
                                ? "[LOCK] size locked\r\n"
@@ -1721,6 +1951,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                 if (pos >= 0) SendMessageA(g_format, CB_SETCURSEL, (WPARAM)pos, 0);
                 SendMessageA(g_profile, CB_SETCURSEL, 1, 0);
                 SendMessageA(g_units, CB_SETCURSEL, 0, 0);
+                select_color_mode(0, NULL);
                 SendMessageA(g_preset, CB_SETCURSEL, 0, 0);
                 SendMessageA(g_lock, BM_SETCHECK, BST_UNCHECKED, 0);
                 {
@@ -1729,7 +1960,6 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                 }
                 SetWindowTextA(g_sharpamt, "50");
                 SendMessageA(g_sharpen, BM_SETCHECK, BST_UNCHECKED, 0);
-                SendMessageA(g_nocolor, BM_SETCHECK, BST_UNCHECKED, 0);
                 make_default_output(out_path, sizeof(out_path));
                 SetWindowTextA(g_output, out_path);
                 append_log("[RESET] settings reset\r\n");
@@ -1804,6 +2034,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
         return 0;
 
     case WM_DESTROY:
+        save_gui_settings();
         KillTimer(hwnd, 1);
         preview_free();
         if (g_cancel_event) {

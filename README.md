@@ -88,6 +88,13 @@ CLI:
 `--doctor` проверяет USB/WinUSB и печатает, что делать (то же делает `diagnose.bat`).
 `--dry-run` печатает итоговые параметры (dpi/mode/area в мм) и выходит, не трогая сканер.
 `--version` печатает версию.
+`--icc profile.icc` — применить input-ICC: curves off → sRGB + sRGB-тег.
+`--icc-intent relative|perceptual|saturation|absolute` — intent (по умолчанию relative).
+`--no-srgb-tag` — не вшивать sRGB-метаданные в PNG/JPEG.
+`--export-icc out.icc` — выгрузить встроенные curves в matrix-shaper ICC.
+
+Цвет: [docs/color.md](docs/color.md) — три режима (Built-in curves / raw / ICC),
+профилирование, ограничения.
 `--no-color` отключает tone curves и цветовую матрицу (`--raw` — deprecated alias).
 `--gamma`/`--invert`/`--swap-rb` — диагностика.
 `--sharpen N` — опциональный unsharp mask, по умолчанию выключен.
