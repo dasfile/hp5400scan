@@ -15,12 +15,19 @@ First public release.
   - `--dpi`, `--mode`, `--area`, `--output`;
   - PPM/PNG, color/gray/lineart;
   - `--raw`, `--invert`, `--gamma`, `--swap-rb` diagnostics;
-  - Ctrl+C and named-event cancellation.
+  - Ctrl+C and named-event cancellation;
+  - `--doctor` USB/WinUSB driver check with actionable hints;
+  - `--version`.
+- `diagnose.bat` and `START-HERE.txt` for first-run setup.
+- Release zip is built from `packaging/release-files.txt`, so the local script
+  and CI ship the same files; developer docs are excluded.
 - Native WinAPI GUI `hp5400gui.exe`:
   - profiles A4/Photo/Preview/Custom;
   - Smoke, Preview, Scan, Cancel;
   - live log, timestamped output, Open in GIMP, Open folder.
 - GIMP 2.10 Python-Fu plug-in (`Filters → HP5400 → Scan...`).
+- GUI: startup `--doctor` check; on failure it shows a dialog and can open
+  `docs\install.md`.
 - Per-channel tone curves matched against Win2000 VM golden scans
   (150/300/600 mean RGB now matches the VM).
 - Optional `--sharpen` unsharp mask with configurable amount, off by default.
@@ -43,6 +50,9 @@ First public release.
 - Corrected `iColourOffset` to 0 for normal scans.
 - Added lamp warm-up before calibration.
 - Fixed `SetDefaultGamma` loop bound (65336 → 65536).
+- GIMP plug-in: removed the hard-coded developer path; the exe is now found via
+  `HP5400SCAN_EXE`, next to the plug-in, or in `PATH`, and the installer sets
+  `HP5400SCAN_EXE` automatically.
 
 ### Limitations
 

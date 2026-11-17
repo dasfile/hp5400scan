@@ -11,13 +11,20 @@
 #include "scan_api.h"
 #include "usb_win32.h"
 
+#ifndef HP5400SCAN_VERSION
+#define HP5400SCAN_VERSION "0.0.0-dev"
+#endif
+
 #define CMD_GETVERSION 0x1200
 
 typedef struct {
     int smoke;
     int preview;
     int scan;
+    int doctor;
     int debug;
+    uint16_t vid;
+    uint16_t pid;
     int dpi;
     image_mode_t mode;
     double x_mm;
@@ -43,10 +50,13 @@ static void usage(const char *argv0)
     printf("  %s --preview [--output out.png] [--verbose|--debug]\n", argv0);
     printf("  %s --scan [--dpi N] [--mode color|gray|lineart]\n", argv0);
     printf("            [--area x,y,w,h] [--output out.png|out.ppm]\n");
+    printf("  %s --doctor [--vid 0x03F0 --pid 0x1105] [--verbose]\n", argv0);
+    printf("  %s --version\n", argv0);
     printf("\n");
     printf("  --smoke    find the scanner and read firmware version; no movement\n");
     printf("  --preview  full page at 75 dpi to output.ppm (moves the carriage!)\n");
     printf("  --scan     scan with the given parameters (moves the carriage!)\n");
+    printf("  --doctor   check USB/WinUSB driver state; no movement, safe to run\n");
     printf("  --dpi N    scan resolution, default 300\n");
     printf("  --mode M   color (default), gray, lineart\n");
     printf("  --area     x,y,w,h, default 0,0,216,297\n");
@@ -61,11 +71,13 @@ static void usage(const char *argv0)
     printf("  --brightness N  -100..100, default 0\n");
     printf("  --contrast N    -100..100, default 0\n");
     printf("  --color-offset N  experimental colour line offset, default 0\n");
+    printf("  --vid/--pid  override USB IDs for --doctor (default 03F0, both PIDs)\n");
     printf("  --verbose  informational logging (default)\n");
     printf("  --debug    libusb debug logging\n");
+    printf("  --version  print version and exit\n");
     printf("  --help     show this help\n");
     printf("\n");
-    printf("--smoke does not move the scanner carriage.\n");
+    printf("--smoke and --doctor do not move the scanner carriage.\n");
 }
 
 static void dump_bytes(const uint8_t *data, int len)
@@ -85,12 +97,6 @@ static void dump_bytes(const uint8_t *data, int len)
     }
     ascii[i] = '\0';
     printf("ascii: %s\n", ascii);
-}
-
-static int has_png_ext(const char *path)
-{
-    const char *dot = strrchr(path, '.');
-    return dot && _stricmp(dot, ".png") == 0;
 }
 
 static int parse_mode(const char *s, image_mode_t *mode)
@@ -161,6 +167,43 @@ static int run_smoke(int debug)
     return 5;
 }
 
+static int run_doctor(uint16_t vid, uint16_t pid, int debug)
+{
+    static const uint16_t auto_pids[] = {
+        HP5400_USB_PID_5470C,
+        HP5400_USB_PID_5400C
+    };
+    usb_device_t dev;
+    int ready = 0;
+
+    printf("hp5400scan %s\n", HP5400SCAN_VERSION);
+    usb_print_version();
+
+    if (pid != 0) {
+        printf("\n-- checking %04X:%04X --\n", (unsigned)vid, (unsigned)pid);
+        ready = usb_open_scanner(&dev, vid, pid, debug) == 0;
+    } else {
+        for (size_t i = 0; i < sizeof(auto_pids) / sizeof(auto_pids[0]); ++i) {
+            printf("\n-- checking %04X:%04X --\n",
+                   (unsigned)HP5400_USB_VID, (unsigned)auto_pids[i]);
+            if (usb_open_scanner(&dev, HP5400_USB_VID, auto_pids[i], debug) == 0) {
+                ready = 1;
+                break;
+            }
+        }
+    }
+
+    if (ready) {
+        usb_close_scanner(&dev);
+        printf("\ndoctor: scanner ready (WinUSB + libusb)\n");
+        return 0;
+    }
+
+    printf("\ndoctor: scanner is NOT ready - see the hints above\n");
+    printf("doctor: docs\\install.md and docs\\troubleshooting.md explain the fix\n");
+    return 2;
+}
+
 
 int main(int argc, char **argv)
 {
@@ -168,6 +211,8 @@ int main(int argc, char **argv)
     int actions = 0;
 
     memset(&o, 0, sizeof(o));
+    o.vid = HP5400_USB_VID;
+    o.pid = 0; /* 0 = try all supported PIDs in --doctor */
     o.dpi = 300;
     o.mode = IMAGE_MODE_COLOR;
     o.w_mm = 216.0;
@@ -184,6 +229,24 @@ int main(int argc, char **argv)
             o.preview = 1;
         } else if (strcmp(argv[i], "--scan") == 0) {
             o.scan = 1;
+        } else if (strcmp(argv[i], "--doctor") == 0) {
+            o.doctor = 1;
+        } else if (strcmp(argv[i], "--version") == 0 ||
+                   strcmp(argv[i], "-V") == 0) {
+            printf("hp5400scan %s\n", HP5400SCAN_VERSION);
+            return 0;
+        } else if (strcmp(argv[i], "--vid") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "--vid requires a value (e.g. 0x03F0)\n");
+                return 1;
+            }
+            o.vid = (uint16_t)strtoul(argv[i], NULL, 0);
+        } else if (strcmp(argv[i], "--pid") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "--pid requires a value (e.g. 0x1105)\n");
+                return 1;
+            }
+            o.pid = (uint16_t)strtoul(argv[i], NULL, 0);
         } else if (strcmp(argv[i], "--verbose") == 0) {
             log_set_level(LOG_LEVEL_INFO);
         } else if (strcmp(argv[i], "--debug") == 0) {
@@ -311,14 +374,18 @@ int main(int argc, char **argv)
         }
     }
 
-    actions = o.smoke + o.preview + o.scan;
+    actions = o.smoke + o.preview + o.scan + o.doctor;
     if (actions > 1) {
-        fprintf(stderr, "choose exactly one of --smoke, --preview, --scan\n");
+        fprintf(stderr, "choose exactly one of --smoke, --preview, --scan, --doctor\n");
         return 1;
     }
     if (actions == 0) {
         usage(argv[0]);
         return 0;
+    }
+
+    if (o.doctor) {
+        return run_doctor(o.vid, o.pid, o.debug);
     }
 
     if (o.area_unit == 1) { /* cm -> mm */

@@ -40,6 +40,11 @@ jobs:
       - name: Build
         run: cmake --build build
 
+      - name: Self-test
+        run: |
+          ./build/hp5400scan.exe --version
+          ./build/hp5400scan.exe --help > /dev/null
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:

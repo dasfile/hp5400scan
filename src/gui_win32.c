@@ -42,6 +42,11 @@
 
 #define WM_APP_LOG      (WM_APP + 1)
 #define WM_APP_DONE     (WM_APP + 2)
+#define WM_APP_STARTUP  (WM_APP + 3)
+
+#ifndef HP5400SCAN_VERSION
+#define HP5400SCAN_VERSION "0.0.0-dev"
+#endif
 
 static HWND g_hwnd;
 static HWND g_dpi;
@@ -62,11 +67,12 @@ static HWND g_btn_scan;
 static HWND g_btn_cancel;
 
 static HFONT g_font;
-static char g_exe[MAX_PATH];
+static char g_exe[MAX_PATH + 32];
 static char g_exe_dir[MAX_PATH];
-static char g_log_path[MAX_PATH];
+static char g_log_path[MAX_PATH + 32];
 static DWORD g_log_offset;
 static int g_last_kind;
+static int g_startup_checked;
 
 static unsigned char *g_prev_rgb;
 static int g_prev_w;
@@ -555,7 +561,7 @@ static void make_default_output(char *buf, int size);
 
 static void create_controls(void)
 {
-    char out_path[MAX_PATH];
+    char out_path[MAX_PATH + 32];
 
     make_control("STATIC", "DPI:", SS_LEFT, 12, 16, 70, 20, 0);
     g_dpi = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
@@ -698,13 +704,24 @@ static void append_log_new(void)
 static void make_default_output(char *buf, int size)
 {
     SYSTEMTIME st;
-    char dir[MAX_PATH];
+    char dir[MAX_PATH + 32];
+    int room;
+
+    if (size < 96) {
+        if (size > 0) {
+            buf[0] = '\0';
+        }
+        return;
+    }
 
     GetLocalTime(&st);
     snprintf(dir, sizeof(dir), "%s\\scans", g_exe_dir);
     CreateDirectoryA(dir, NULL);
-    snprintf(buf, size, "%s\\scan_%04d%02d%02d_%02d%02d%02d.png",
-             dir, st.wYear, st.wMonth, st.wDay,
+
+    /* Reserve room for "\scan_YYYYMMDD_HHMMSS.png" (worst-case digits). */
+    room = size - 56;
+    snprintf(buf, size, "%.*s\\scan_%04d%02d%02d_%02d%02d%02d.png",
+             room, dir, st.wYear, st.wMonth, st.wDay,
              st.wHour, st.wMinute, st.wSecond);
 }
 
@@ -769,7 +786,7 @@ static void start_scan(int kind)
     }
     snprintf(mode, sizeof(mode), "%s", modes[mode_index]);
 
-    if (kind != 2 && output[0] != '\0') {
+    if (kind <= 1 && output[0] != '\0') {
         static const char *exts[] = { ".png", ".jpg", ".ppm" };
         int fmt = (int)SendMessageA(g_format, CB_GETCURSEL, 0, 0);
         if (fmt < 0 || fmt > 2) {
@@ -779,7 +796,7 @@ static void start_scan(int kind)
         SetWindowTextA(g_output, output);
     }
 
-    if (kind != 2 && output[0] == '\0') {
+    if (kind <= 1 && output[0] == '\0') {
         MessageBoxA(g_hwnd, "Choose an output file first.", "hp5400scan",
                     MB_ICONWARNING);
         InterlockedExchange(&g_busy, 0);
@@ -813,6 +830,8 @@ static void start_scan(int kind)
 
         if (kind == 2) {
             snprintf(cmd, sizeof(cmd), "\"%s\" --smoke --verbose", find_exe());
+        } else if (kind == 3) {
+            snprintf(cmd, sizeof(cmd), "\"%s\" --doctor --verbose", find_exe());
         } else if (kind == 1) {
             snprintf(cmd, sizeof(cmd),
                      "\"%s\" --preview --output \"%s\" --verbose%s%s",
@@ -826,7 +845,8 @@ static void start_scan(int kind)
     }
 
     append_log(kind == 2 ? "\r\n--- smoke started ---\r\n" :
-                           "\r\n--- scan started ---\r\n");
+               (kind == 3 ? "\r\n--- doctor started ---\r\n" :
+                            "\r\n--- scan started ---\r\n"));
 
     snprintf(g_log_path, sizeof(g_log_path), "%s\\hp5400gui.log", g_exe_dir);
 
@@ -852,10 +872,13 @@ static void start_scan(int kind)
     memset(&pi, 0, sizeof(pi));
     if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW,
                         NULL, g_exe_dir, &si, &pi)) {
-        char msg[256];
-        snprintf(msg, sizeof(msg), "CreateProcess failed: %lu\r\n",
+        char msg[320];
+        snprintf(msg, sizeof(msg),
+                 "Cannot start hp5400scan.exe (error %lu).\r\n"
+                 "Make sure hp5400scan.exe is next to hp5400gui.exe.",
                  (unsigned long)GetLastError());
         append_log(msg);
+        MessageBoxA(g_hwnd, msg, "hp5400scan", MB_ICONERROR);
         CloseHandle(log_file);
         set_busy(0);
         return;
@@ -872,7 +895,8 @@ static void start_scan(int kind)
 
     set_busy(1);
     set_status(kind == 2 ? "Smoke test..." :
-               (kind == 1 ? "Previewing..." : "Scanning..."));
+               (kind == 3 ? "Checking scanner..." :
+                (kind == 1 ? "Previewing..." : "Scanning...")));
 }
 
 static void apply_profile(int index)
@@ -966,6 +990,40 @@ static void open_output(int with_gimp)
     } else {
         split_dir(output, dir, sizeof(dir));
         ShellExecuteA(g_hwnd, "open", dir, NULL, NULL, SW_SHOWNORMAL);
+    }
+}
+
+static void open_install_guide(void)
+{
+    char path[MAX_PATH + 32];
+
+    snprintf(path, sizeof(path), "%s\\docs\\install.md", g_exe_dir);
+    if (file_exists(path)) {
+        ShellExecuteA(g_hwnd, "open", path, NULL, NULL, SW_SHOWNORMAL);
+        return;
+    }
+
+    snprintf(path, sizeof(path), "%s\\docs", g_exe_dir);
+    if (file_exists(path)) {
+        ShellExecuteA(g_hwnd, "open", path, NULL, NULL, SW_SHOWNORMAL);
+        return;
+    }
+
+    MessageBoxA(g_hwnd,
+                "docs\\install.md was not found next to hp5400gui.exe.\n"
+                "See README.md or the project page for installation steps.",
+                "hp5400scan", MB_ICONINFORMATION);
+}
+
+static void show_not_ready_help(void)
+{
+    if (MessageBoxA(g_hwnd,
+                    "The scanner is not ready.\n\n"
+                    "The log below shows what Windows/libusb reported.\n"
+                    "Typical fix: bind the scanner to WinUSB with Zadig.\n\n"
+                    "Open docs\\install.md now?",
+                    "hp5400scan", MB_ICONWARNING | MB_YESNO) == IDYES) {
+        open_install_guide();
     }
 }
 
@@ -1077,7 +1135,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                 set_status("Selection cleared");
                 break;
             case IDC_RESET: {
-                char out_path[MAX_PATH];
+                char out_path[MAX_PATH + 32];
                 int pos;
                 pos = (int)SendMessageA(g_dpi, CB_FINDSTRINGEXACT, (WPARAM)-1,
                                         (LPARAM)"300");
@@ -1129,22 +1187,38 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
         append_log_new();
         set_busy(0);
         if (code == 0 && g_last_kind == 1) {
-            char ppm[MAX_PATH];
+            char ppm[MAX_PATH + 32];
             snprintf(ppm, sizeof(ppm), "%s\\output.ppm", g_exe_dir);
             (void)preview_load(ppm);
         }
         if (code == 0) {
-            set_status(g_last_kind == 1
-                           ? "Preview ready — drag a rectangle to select area"
-                           : "Done");
-            append_log("\r\n--- done ---\r\n");
+            if (g_last_kind == 3) {
+                set_status("Scanner ready");
+                append_log("\r\n--- scanner ready ---\r\n");
+            } else if (g_last_kind == 1) {
+                set_status("Preview ready — drag a rectangle to select area");
+                append_log("\r\n--- done ---\r\n");
+            } else {
+                set_status("Done");
+                append_log("\r\n--- done ---\r\n");
+            }
         } else {
             snprintf(msg, sizeof(msg), "Finished with exit code %d\r\n", code);
             set_status("Failed");
             append_log(msg);
+            if (g_last_kind == 2 || g_last_kind == 3) {
+                show_not_ready_help();
+            }
         }
         return 0;
     }
+
+    case WM_APP_STARTUP:
+        if (!g_startup_checked) {
+            g_startup_checked = 1;
+            start_scan(3);
+        }
+        return 0;
 
     case WM_CLOSE:
         if (InterlockedCompareExchange(&g_busy, 0, 0) != 0 && g_cancel_event) {
@@ -1176,6 +1250,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmdline, int show)
     MSG msg;
     INITCOMMONCONTROLSEX icc;
     char module[MAX_PATH];
+    char title[160];
 
     (void)prev;
     (void)cmdline;
@@ -1211,8 +1286,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmdline, int show)
         return 1;
     }
 
+    snprintf(title, sizeof(title), "hp5400scan %s - HP ScanJet 5470c",
+             HP5400SCAN_VERSION);
     hwnd = CreateWindowExA(
-        0, "Hp5400Gui", "hp5400scan - HP ScanJet 5470c",
+        0, "Hp5400Gui", title,
         WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT, 1120, 760,
         NULL, NULL, instance, NULL);
@@ -1222,6 +1299,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmdline, int show)
 
     ShowWindow(hwnd, show);
     UpdateWindow(hwnd);
+    PostMessageA(hwnd, WM_APP_STARTUP, 0, 0);
 
     while (GetMessageA(&msg, NULL, 0, 0) > 0) {
         TranslateMessage(&msg);

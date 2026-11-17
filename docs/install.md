@@ -9,6 +9,10 @@
 - Zadig (x64) — <https://zadig.akeo.ie/>;
 - для GIMP-плагина — GIMP 2.10 x64 с Python-Fu.
 
+> **Куда распаковывать:** в папку, куда у пользователя есть запись
+> (Downloads, Documents). Не в `C:\Program Files` — программа пишет сканы и
+> `hp5400gui.log` рядом с exe.
+
 ## 2. Подключить сканер
 
 1. Подключить USB и питание.
@@ -42,6 +46,22 @@
 
 ## 4. Проверка
 
+Самый простой способ — двойной щелчок по `diagnose.bat`: он запускает
+`hp5400scan.exe --doctor` и показывает состояние драйвера:
+
+```powershell
+.\hp5400scan.exe --doctor
+```
+
+Ожидается:
+
+```text
+doctor: scanner ready (WinUSB + libusb)
+```
+
+Если сканер привязан к другому драйверу, `--doctor` прямо напишет, к какому
+(`usbscan` и т.п.) и что сделать. Ручная проверка прошивки:
+
 ```powershell
 .\hp5400scan.exe --smoke
 ```
@@ -71,7 +91,8 @@ smoke OK
 - `Cancel` — безопасная отмена;
 - `Open in GIMP` / `Open folder`.
 
-По умолчанию результаты: `build\scans\scan_YYYYMMDD_HHMMSS.png`.
+По умолчанию результаты: `scans\scan_YYYYMMDD_HHMMSS.png` рядом с exe
+(в dev-сборке — `build\scans\...`).
 
 ## 6. GIMP 2.10
 
@@ -81,13 +102,21 @@ smoke OK
 .\tools\install_gimp_plugin.ps1
 ```
 
-Перезапустить GIMP и выбрать:
+Установщик копирует плагин в профиль GIMP и записывает переменную окружения
+`HP5400SCAN_EXE` (user scope) на найденный `hp5400scan.exe`. Перезапустить GIMP
+и выбрать:
 
 ```text
 Filters → HP5400 → Scan...
 ```
 
-Если `hp5400scan.exe` лежит не в `build\`, задать:
+Если exe лежит в нестандартном месте, путь можно задать явно:
+
+```powershell
+.\tools\install_gimp_plugin.ps1 -ExePath "D:\tools\hp5400scan\hp5400scan.exe"
+```
+
+Без скрипта достаточно один раз выполнить:
 
 ```powershell
 setx HP5400SCAN_EXE "D:\path\to\hp5400scan.exe"

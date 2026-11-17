@@ -5,12 +5,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 
 $Root = Split-Path -Parent $PSScriptRoot
 $Build = Join-Path $Root 'build-release-pkg'
 $Dist = Join-Path $Root 'dist'
 $Stage = Join-Path $Dist "hp5400scan-v$Version-win64"
 $Zip = Join-Path $Dist "hp5400scan-v$Version-win64.zip"
+$List = Join-Path $Root 'packaging\release-files.txt'
 
 & (Join-Path $PSScriptRoot 'build_libusb.ps1')
 if ($LASTEXITCODE -ne 0) { throw "libusb build failed" }
@@ -18,35 +20,39 @@ if ($LASTEXITCODE -ne 0) { throw "libusb build failed" }
 if (Test-Path $Build) { Remove-Item -Recurse -Force $Build }
 if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
 New-Item -ItemType Directory -Force $Stage | Out-Null
-New-Item -ItemType Directory -Force (Join-Path $Stage 'tools\gimp') | Out-Null
-New-Item -ItemType Directory -Force (Join-Path $Stage 'docs\images') | Out-Null
 
+# Native tools write compiler warnings to stderr; with ErrorActionPreference
+# Stop, PowerShell 5.1 turns them into exceptions. Exit codes are checked
+# explicitly, so warnings must not abort the script.
+$ErrorActionPreference = 'Continue'
 cmake -S $Root -B $Build -G "MinGW Makefiles" `
   -DCMAKE_C_COMPILER=C:/mingw64/bin/gcc.exe `
   -DCMAKE_MAKE_PROGRAM=C:/mingw64/bin/mingw32-make.exe `
-  -DCMAKE_BUILD_TYPE=Release
+  -DCMAKE_BUILD_TYPE=Release 2>&1 | Write-Host
 if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
 
-cmake --build $Build -j
+cmake --build $Build -j 2>&1 | Write-Host
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
+$ErrorActionPreference = 'Stop'
 
-Copy-Item (Join-Path $Build 'hp5400scan.exe') $Stage -Force
-Copy-Item (Join-Path $Build 'hp5400gui.exe') $Stage -Force
-Copy-Item (Join-Path $Root 'scan_preview.bat') $Stage -Force
-Copy-Item (Join-Path $Root 'scan_document.bat') $Stage -Force
-Copy-Item (Join-Path $Root 'scan_photo.bat') $Stage -Force
-Copy-Item (Join-Path $Root 'README.md') $Stage -Force
-Copy-Item (Join-Path $Root 'PLAN.md') $Stage -Force
-Copy-Item (Join-Path $Root 'LICENSE') $Stage -Force
-Copy-Item (Join-Path $Root 'COPYING') $Stage -Force
-Copy-Item (Join-Path $Root 'THIRD_PARTY_NOTICES.md') $Stage -Force
-Copy-Item (Join-Path $Root 'AUTHORS') $Stage -Force
-Copy-Item (Join-Path $Root 'CHANGELOG.md') $Stage -Force
-Copy-Item (Join-Path $Root 'tools\gimp\hp5400scan.py') (Join-Path $Stage 'tools\gimp') -Force
-Copy-Item (Join-Path $Root 'tools\install_gimp_plugin.ps1') (Join-Path $Stage 'tools') -Force
-Copy-Item (Join-Path $Root 'docs\*.md') (Join-Path $Stage 'docs') -Force
-Copy-Item (Join-Path $Root 'docs\images\*') (Join-Path $Stage 'docs\images') -Force
-Copy-Item (Join-Path $Root 'LICENSES') (Join-Path $Stage 'LICENSES') -Recurse -Force
+foreach ($line in (Get-Content -LiteralPath $List)) {
+    $rel = $line.Trim()
+    if ($rel -eq '' -or $rel.StartsWith('#')) { continue }
+    if ($rel.StartsWith('%BUILD%')) {
+        $name = $rel.Substring('%BUILD%'.Length).TrimStart('\', '/')
+        $source = Join-Path $Build $name
+        $destRel = $name
+    } else {
+        $source = Join-Path $Root $rel
+        $destRel = $rel
+    }
+    if (-not (Test-Path -LiteralPath $source)) {
+        throw "release file not found: $source"
+    }
+    $dest = Join-Path $Stage $destRel
+    New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
+    Copy-Item -LiteralPath $source -Destination $dest -Force
+}
 
 $Strip = 'C:\mingw64\bin\strip.exe'
 if (Test-Path $Strip) {
@@ -55,10 +61,12 @@ if (Test-Path $Strip) {
 }
 
 $Hashes = Get-ChildItem $Stage -Recurse -File |
-    Where-Object { $_.Extension -in '.exe', '.py' } |
+    Where-Object { $_.Name -ne 'SHA256SUMS.txt' } |
+    Sort-Object FullName |
     ForEach-Object {
         $h = Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName
-        "{0}  {1}" -f $h.Hash.ToLower(), $_.FullName.Substring($Stage.Length + 1)
+        "{0}  {1}" -f $h.Hash.ToLower(),
+            $_.FullName.Substring($Stage.Length + 1).Replace('\', '/')
     }
 $Hashes | Set-Content -Encoding ASCII (Join-Path $Stage 'SHA256SUMS.txt')
 

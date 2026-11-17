@@ -12,11 +12,13 @@ User-space утилита для сканера **HP ScanJet 5400C Series** на
 
 ## Быстрый старт
 
-1. Скачать Release zip и распаковать.
+1. Скачать Release zip и распаковать **в папку с правом записи**
+   (Downloads/Documents), не в `C:\Program Files`.
 2. Привязать сканер к **WinUSB** через Zadig — см. [docs/install.md](docs/install.md).
-3. Проверить:
+3. Проверить драйвер (каретка не двигается):
    ```powershell
-   .\hp5400scan.exe --smoke
+   .\diagnose.bat
+   # или: .\hp5400scan.exe --doctor
    ```
 4. Запустить GUI:
    ```powershell
@@ -83,6 +85,8 @@ CLI:
 ```
 
 `--smoke` только читает версию прошивки и не двигает каретку.
+`--doctor` проверяет USB/WinUSB и печатает, что делать (то же делает `diagnose.bat`).
+`--version` печатает версию.
 `--no-color` отключает tone curves и цветовую матрицу (`--raw` — deprecated alias).
 `--gamma`/`--invert`/`--swap-rb` — диагностика.
 `--sharpen N` — опциональный unsharp mask, по умолчанию выключен.

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.20)
 
-project(hp5400scan LANGUAGES C)
+project(hp5400scan VERSION 0.1.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -42,6 +42,7 @@ target_include_directories(hp5400scan PRIVATE
 target_compile_definitions(hp5400scan PRIVATE
   STANDALONE
   HP5400_NO_MAIN
+  HP5400SCAN_VERSION="${PROJECT_VERSION}"
 )
 
 target_compile_options(hp5400scan PRIVATE
@@ -64,6 +65,10 @@ set_target_properties(hp5400scan PROPERTIES
 
 add_executable(hp5400gui WIN32
   src/gui_win32.c
+)
+
+target_compile_definitions(hp5400gui PRIVATE
+  HP5400SCAN_VERSION="${PROJECT_VERSION}"
 )
 
 target_compile_options(hp5400gui PRIVATE

@@ -2,21 +2,41 @@
 # GIMP 2.10 Python-Fu plug-in for hp5400scan.exe
 from gimpfu import *
 import os
+import shutil
 import subprocess
 import tempfile
 
 MODES = ["color", "gray", "lineart"]
-DEFAULT_EXE = r"D:\work\training\wibe\hpscanjet\build\hp5400scan.exe"
+
+
+def _candidate_paths():
+    here = os.path.dirname(os.path.abspath(__file__))
+    return [
+        os.path.normpath(os.path.join(here, "hp5400scan.exe")),
+        os.path.normpath(os.path.join(here, "..", "hp5400scan.exe")),
+        os.path.normpath(os.path.join(here, "..", "..", "hp5400scan.exe")),
+    ]
 
 
 def _exe_path():
-    return os.environ.get("HP5400SCAN_EXE", DEFAULT_EXE)
+    env = os.environ.get("HP5400SCAN_EXE")
+    if env and os.path.isfile(env):
+        return env
+    for path in _candidate_paths():
+        if os.path.isfile(path):
+            return path
+    return shutil.which("hp5400scan.exe") or _candidate_paths()[0]
 
 
 def hp5400_scan(dpi, mode_index, area):
     exe = _exe_path()
     if not os.path.isfile(exe):
-        gimp.message("hp5400scan.exe not found:\n" + exe)
+        gimp.message(
+            "hp5400scan.exe not found.\n\n"
+            "Set HP5400SCAN_EXE to the full path of hp5400scan.exe\n"
+            "or run tools\\install_gimp_plugin.ps1 again.\n\n"
+            "Searched:\n" + "\n".join(_candidate_paths())
+        )
         return
 
     mode = MODES[mode_index]

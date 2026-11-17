@@ -8,6 +8,9 @@
 
 #include "log.h"
 
+#include <windows.h>
+#include <setupapi.h>
+
 const char *usb_error_name(int rc)
 {
     const char *name = libusb_error_name(rc);
@@ -20,6 +23,129 @@ void usb_print_version(void)
     LOG_INFO("libusb %u.%u.%u.%u%s",
              v->major, v->minor, v->micro, v->nano,
              v->rc ? v->rc : "");
+}
+
+usb_diag_t usb_diag_driver(uint16_t vid, uint16_t pid,
+                           char *service, size_t service_len,
+                           char *friendly, size_t friendly_len)
+{
+    HDEVINFO set;
+    SP_DEVINFO_DATA info;
+    DWORD index;
+    char want[40];
+    usb_diag_t result = USB_DIAG_NOT_PRESENT;
+    int have_parent = 0;
+
+    if (service && service_len > 0) {
+        service[0] = '\0';
+    }
+    if (friendly && friendly_len > 0) {
+        friendly[0] = '\0';
+    }
+
+    snprintf(want, sizeof(want), "VID_%04X&PID_%04X",
+             (unsigned)vid, (unsigned)pid);
+
+    set = SetupDiGetClassDevsA(NULL, "USB", NULL,
+                               DIGCF_PRESENT | DIGCF_ALLCLASSES);
+    if (set == INVALID_HANDLE_VALUE) {
+        return USB_DIAG_NOT_PRESENT;
+    }
+
+    for (index = 0; ; ++index) {
+        char instance[512];
+        char svc[128] = "";
+        char name[256] = "";
+        DWORD type = 0;
+        DWORD size = 0;
+        usb_diag_t state;
+        int is_child;
+
+        memset(&info, 0, sizeof(info));
+        info.cbSize = sizeof(info);
+        if (!SetupDiEnumDeviceInfo(set, index, &info)) {
+            break;
+        }
+
+        instance[0] = '\0';
+        if (!SetupDiGetDeviceInstanceIdA(set, &info, instance,
+                                         (DWORD)sizeof(instance), NULL)) {
+            continue;
+        }
+        if (!strstr(instance, want)) {
+            continue;
+        }
+
+        (void)SetupDiGetDeviceRegistryPropertyA(
+            set, &info, SPDRP_SERVICE, &type, (PBYTE)svc,
+            (DWORD)sizeof(svc), &size);
+        (void)SetupDiGetDeviceRegistryPropertyA(
+            set, &info, SPDRP_FRIENDLYNAME, &type, (PBYTE)name,
+            (DWORD)sizeof(name), &size);
+
+        /* USB\VID_xxxx&PID_yyyy&MI_00\... is a child interface. */
+        is_child = strstr(instance, "&MI_") != NULL;
+        state = (_stricmp(svc, "WinUSB") == 0) ? USB_DIAG_WINUSB
+                                               : USB_DIAG_OTHER_DRIVER;
+
+        if (!is_child) {
+            result = state;
+            have_parent = 1;
+            if (service && service_len > 0) {
+                snprintf(service, service_len, "%s", svc);
+            }
+            if (friendly && friendly_len > 0) {
+                snprintf(friendly, friendly_len, "%s", name);
+            }
+            if (state == USB_DIAG_WINUSB) {
+                break;
+            }
+        } else if (!have_parent) {
+            result = state;
+            if (service && service_len > 0) {
+                snprintf(service, service_len, "%s", svc);
+            }
+            if (friendly && friendly_len > 0) {
+                snprintf(friendly, friendly_len, "%s", name);
+            }
+        }
+    }
+
+    SetupDiDestroyDeviceInfoList(set);
+    return result;
+}
+
+void usb_print_diagnosis(uint16_t vid, uint16_t pid)
+{
+    char service[128] = "";
+    char friendly[256] = "";
+    usb_diag_t state = usb_diag_driver(vid, pid, service, sizeof(service),
+                                       friendly, sizeof(friendly));
+
+    if (state == USB_DIAG_NOT_PRESENT) {
+        LOG_ERROR("scanner %04X:%04X is not present on the USB bus",
+                  (unsigned)vid, (unsigned)pid);
+        LOG_ERROR("hint: check the USB cable and power supply, try another USB port");
+        LOG_ERROR("hint: close VirtualBox/VMware USB filters that may hold the scanner");
+        return;
+    }
+
+    if (state == USB_DIAG_WINUSB) {
+        LOG_ERROR("scanner %04X:%04X is bound to WinUSB but libusb cannot open it",
+                  (unsigned)vid, (unsigned)pid);
+        LOG_ERROR("hint: close other scanner software (HP tools, GIMP, VM), then replug USB");
+        return;
+    }
+
+    LOG_ERROR("scanner %04X:%04X found in Windows, driver service: %s",
+              (unsigned)vid, (unsigned)pid,
+              service[0] ? service : "(none)");
+    if (friendly[0]) {
+        LOG_ERROR("device name: %s", friendly);
+    }
+    LOG_ERROR("hint: run Zadig -> Options -> List All Devices ->");
+    LOG_ERROR("hint:   HP Scanjet 5400C Series (03F0 1105) -> WinUSB -> Install Driver");
+    LOG_ERROR("hint: after rebinding, WIA/TWAIN apps will no longer see the scanner (expected)");
 }
 
 static void print_descriptors(const struct libusb_device_descriptor *dd,
@@ -113,6 +239,7 @@ int usb_open_scanner(usb_device_t *dev, uint16_t vid, uint16_t pid, int debug)
         rc = libusb_open(d, &dev->handle);
         if (rc != 0) {
             LOG_ERROR("libusb_open failed: %s (%d)", usb_error_name(rc), rc);
+            usb_print_diagnosis(vid, pid);
             libusb_free_device_list(list, 1);
             libusb_exit(dev->ctx);
             dev->ctx = NULL;
@@ -159,6 +286,7 @@ int usb_open_scanner(usb_device_t *dev, uint16_t vid, uint16_t pid, int debug)
         if (rc != 0) {
             LOG_ERROR("libusb_claim_interface(%d) failed: %s (%d)",
                       dev->interface_number, usb_error_name(rc), rc);
+            usb_print_diagnosis(vid, pid);
             libusb_close(dev->handle);
             dev->handle = NULL;
             libusb_free_device_list(list, 1);
@@ -180,6 +308,7 @@ int usb_open_scanner(usb_device_t *dev, uint16_t vid, uint16_t pid, int debug)
     libusb_exit(dev->ctx);
     dev->ctx = NULL;
     LOG_ERROR("device %04X:%04X not found", vid, pid);
+    usb_print_diagnosis(vid, pid);
     return 2;
 }
 

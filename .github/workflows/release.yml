@@ -44,34 +44,60 @@ jobs:
       - name: Build
         run: cmake --build build
 
+      - name: Verify CLI
+        run: |
+          ./build/hp5400scan.exe --version
+          ./build/hp5400scan.exe --help > /dev/null
+
       - name: Package
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
           if (-not $tag) { $tag = "dev" }
-          $stage = "dist/hp5400scan-$tag-win64"
+          $root = $env:GITHUB_WORKSPACE
+          $build = Join-Path $root 'build'
+          $stage = Join-Path $root "dist/hp5400scan-$tag-win64"
+          $zip = Join-Path $root "dist/hp5400scan-$tag-win64.zip"
+          $list = Join-Path $root 'packaging/release-files.txt'
+
+          if (Test-Path -LiteralPath $stage) {
+            Remove-Item -LiteralPath $stage -Recurse -Force
+          }
           New-Item -ItemType Directory -Force $stage | Out-Null
-          New-Item -ItemType Directory -Force "$stage/tools/gimp" | Out-Null
-          New-Item -ItemType Directory -Force "$stage/docs/images" | Out-Null
-          Copy-Item build/hp5400scan.exe $stage
-          Copy-Item build/hp5400gui.exe $stage
-          Copy-Item scan_preview.bat,scan_document.bat,scan_photo.bat $stage
-          Copy-Item README.md,PLAN.md,LICENSE,COPYING,THIRD_PARTY_NOTICES.md,AUTHORS,CHANGELOG.md $stage
-          Copy-Item tools/gimp/hp5400scan.py "$stage/tools/gimp"
-          Copy-Item tools/install_gimp_plugin.ps1 "$stage/tools"
-          Copy-Item docs/*.md "$stage/docs"
-          Copy-Item docs/images/* "$stage/docs/images"
-          Copy-Item LICENSES "$stage/LICENSES" -Recurse
+
+          foreach ($line in (Get-Content -LiteralPath $list)) {
+            $rel = $line.Trim()
+            if ($rel -eq '' -or $rel.StartsWith('#')) { continue }
+            if ($rel.StartsWith('%BUILD%')) {
+              $name = $rel.Substring('%BUILD%'.Length).TrimStart('\', '/')
+              $source = Join-Path $build $name
+              $destRel = $name
+            } else {
+              $source = Join-Path $root $rel
+              $destRel = $rel
+            }
+            if (-not (Test-Path -LiteralPath $source)) {
+              throw "release file not found: $source"
+            }
+            $dest = Join-Path $stage $destRel
+            New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
+            Copy-Item -LiteralPath $source -Destination $dest -Force
+          }
+
           Get-ChildItem $stage -Recurse -File |
-            Where-Object { $_.Extension -in '.exe', '.py' } |
+            Where-Object { $_.Name -ne 'SHA256SUMS.txt' } |
+            Sort-Object FullName |
             ForEach-Object {
-              $h = Get-FileHash -Algorithm SHA256 $_.FullName
-              "{0}  {1}" -f $h.Hash.ToLower(), $_.FullName.Substring($stage.Length + 1)
-            } | Set-Content -Encoding ASCII "$stage/SHA256SUMS.txt"
-          Compress-Archive -Path "$stage/*" -DestinationPath "dist/hp5400scan-$tag-win64.zip" -Force
+              $h = Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName
+              "{0}  {1}" -f $h.Hash.ToLower(),
+                $_.FullName.Substring($stage.Length + 1).Replace('\', '/')
+            } | Set-Content -Encoding ASCII (Join-Path $stage 'SHA256SUMS.txt')
+
+          if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
 
       - name: Upload release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.zip
-          generate_release_notes: true
+          body_path: docs/release-notes.md

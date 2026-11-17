@@ -60,7 +60,8 @@ git push origin v0.1.0
 ```
 
 Тег `v*` запускает `.github/workflows/release.yml`, который собирает
-Windows-артефакты и прикладывает zip к Release.
+Windows-артефакты и прикладывает zip к Release. Текст страницы релиза берётся
+из `docs/release-notes.md` (`body_path` в workflow) — правьте его перед тегом.
 
 Если Actions недоступны — приложить `dist\hp5400scan-v0.1.0-win64.zip`
 к Release вручную.

@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Files shipped in the user-facing release zip.
+# Paths are relative to the repository root; %BUILD% is replaced by the
+# build directory (build\ in CI, build-release-pkg\ in package_release.ps1).
+# Developer documents (PLAN.md, docs/publishing.md, docs/environment.md)
+# must NOT be listed here.
+
+%BUILD%\hp5400scan.exe
+%BUILD%\hp5400gui.exe
+scan_preview.bat
+scan_document.bat
+scan_photo.bat
+diagnose.bat
+START-HERE.txt
+
+README.md
+CHANGELOG.md
+LICENSE
+COPYING
+AUTHORS
+THIRD_PARTY_NOTICES.md
+
+docs\install.md
+docs\gimp.md
+docs\gui.md
+docs\performance.md
+docs\protocol-notes.md
+docs\troubleshooting.md
+docs\sane-port-patches.md
+docs\release-notes.md
+docs\images\gui.png
+docs\images\gimp-menu.svg
+docs\images\zadig-steps.svg
+
+LICENSES\GPL-2.0-or-later.txt
+tools\gimp\hp5400scan.py
+tools\install_gimp_plugin.ps1
