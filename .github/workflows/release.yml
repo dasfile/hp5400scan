@@ -42,6 +42,7 @@ jobs:
           cp /ucrt64/lib/liblcms2.a third_party/lcms2/lib/ || true
           cp /ucrt64/include/lcms2.h third_party/lcms2/include/ || true
           cp /ucrt64/include/lcms2_plugin.h third_party/lcms2/include/ || true
+          test -f third_party/lcms2/lib/liblcms2.a
 
       - name: Configure
         run: |
@@ -56,6 +57,7 @@ jobs:
         run: |
           ./build/hp5400scan.exe --version
           ./build/hp5400scan.exe --help > /dev/null
+          ./build/hp5400profile.exe selftest
 
       - name: Package
         shell: pwsh

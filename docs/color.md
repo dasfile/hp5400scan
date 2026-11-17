@@ -116,13 +116,41 @@ RAL_1003;75.041;19.801;80.264
 
 1. Снимите плашки по правилам выше.
 2. Заполните CSV (Lab D65 предпочтительнее sRGB).
-3. `hp5400profile build --patches patches --ref ral.csv --out ral-YYYY-MM-DD.icc`
-   (P1, см. `PLAN.md`).
-4. Проверьте: `hp5400profile check --patches validate --ref ral.csv --profile ...`.
+3. Постройте профиль:
+
+```powershell
+hp5400profile build --patches patches --ref ral.csv `
+  --out ral-2026-11-17.icc --report report.md
+```
+
+4. Проверьте на отложенных плашках:
+
+```powershell
+hp5400profile check --patches validate --ref ral.csv `
+  --profile ral-2026-11-17.icc
+```
+
 5. Положите `.icc` рядом с exe и выберите его в GUI или через `--icc`.
 
-Профиль без ArgyllCMS: утилита сама считает ΔE00 и пишет отчёт. ArgyllCMS
-(`scanin` + `colprof`) можно использовать как альтернативу для IT8-мишени.
+Опции `build/check`:
+- `--trim 0.20` — доля обрезки с каждого края (ROI 60% по стороне);
+- `--gamma G` — зафиксировать гамму вместо автоподбора;
+- `--report FILE.md` — отчёт с таблицей, ΔE00, σ/MAD, clipping, temporal.
+
+Скелет CSV по списку кодов:
+
+```powershell
+hp5400profile template --codes RAL1003,RAL3020,RAL5010 --out ral.csv
+```
+
+Проверка математики без сканера:
+
+```powershell
+hp5400profile selftest
+```
+
+ArgyllCMS (`scanin` + `colprof`) можно использовать как альтернативу для
+IT8-мишени; наша утилита сама считает ΔE00 и не требует внешних программ.
 
 ## Профиль привязан к экземпляру и лампе
 

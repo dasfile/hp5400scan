@@ -50,6 +50,10 @@ First public release.
   tagged as sRGB by default.
 - GUI: `Color` combo replaces the `No color correction` checkbox; profiles are
   discovered next to the exe and the choice is stored in `hp5400gui.ini`.
+- `hp5400profile.exe`: builds an ICC input profile from scanned patches
+  (CSV `code;L;a;b` or `code;R;G;B`, or RGB in filenames), ROI 60% per axis with
+  sigma-clipping, ΔE00 report, `check` against held-out patches, `template`
+  and a scanner-free `selftest`.
 - Shared `scan_api` layer for CLI and future GUI direct use.
 - GUI: No color correction, sharpen amount, format selector, Reset.
 - GUI preview: page aspect, vertical orientation fix, area selection.

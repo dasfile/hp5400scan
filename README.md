@@ -95,6 +95,15 @@ CLI:
 
 Цвет: [docs/color.md](docs/color.md) — три режима (Built-in curves / raw / ICC),
 профилирование, ограничения.
+
+Профилирование плашек:
+
+```powershell
+hp5400profile build --patches patches --ref ral.csv --out ral-2026-11-17.icc
+hp5400profile check --patches validate --ref ral.csv --profile ral-2026-11-17.icc
+hp5400profile template --codes RAL1003,RAL3020 --out ral.csv
+hp5400profile selftest
+```
 `--no-color` отключает tone curves и цветовую матрицу (`--raw` — deprecated alias).
 `--gamma`/`--invert`/`--swap-rb` — диагностика.
 `--sharpen N` — опциональный unsharp mask, по умолчанию выключен.

@@ -1,0 +1,843 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 hp5400scan contributors
+ */
+#include "profile.h"
+
+#include <ctype.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <windows.h>
+
+typedef struct {
+    char code[PROFILE_CODE_MAX];
+    char file[PROFILE_PATH_MAX];
+    unsigned char r, g, b;
+    int has_rgb;
+} file_ref_t;
+
+static void usage(void)
+{
+    printf("Usage:\n");
+    printf("  hp5400profile build --patches DIR --ref FILE.csv --out FILE.icc\n");
+    printf("                      [--trim 0.20] [--gamma G] [--report FILE.md]\n");
+    printf("  hp5400profile check --patches DIR --ref FILE.csv --profile FILE.icc\n");
+    printf("                      [--trim 0.20] [--report FILE.md]\n");
+    printf("  hp5400profile template --codes RAL1003,RAL3020 --out FILE.csv\n");
+    printf("  hp5400profile selftest\n");
+    printf("\n");
+    printf("CSV: code;L;a;b  or  code;R;G;B, delimiter ';' or ',',\n");
+    printf("     optional # illuminant=D65|D50, # observer=2|10, # source=...\n");
+    printf("Files: patches\\RAL_1003.png (repeats RAL_1003_1.png, _2.png).\n");
+}
+
+static void path_join(char *out, size_t outsz, const char *dir,
+                      const char *name)
+{
+    size_t n = strlen(dir);
+    size_t m = strlen(name);
+    int sep = (n > 0 && (dir[n - 1] == '\\' || dir[n - 1] == '/')) ? 0 : 1;
+    size_t pos = 0;
+
+    if (n + m + (size_t)sep + 1 > outsz) {
+        if (outsz) {
+            out[0] = '\0';
+        }
+        return;
+    }
+    memcpy(out + pos, dir, n);
+    pos += n;
+    if (sep) {
+        out[pos++] = '\\';
+    }
+    memcpy(out + pos, name, m);
+    out[pos + m] = '\0';
+}
+
+static const char *base_name(const char *path)
+{
+    const char *slash = strrchr(path, '\\');
+    const char *slash2 = strrchr(path, '/');
+    if (slash2 > slash) {
+        slash = slash2;
+    }
+    return slash ? slash + 1 : path;
+}
+
+static int has_image_ext(const char *name)
+{
+    const char *dot = strrchr(name, '.');
+    if (!dot) {
+        return 0;
+    }
+    return _stricmp(dot, ".png") == 0 || _stricmp(dot, ".jpg") == 0 ||
+           _stricmp(dot, ".jpeg") == 0 || _stricmp(dot, ".ppm") == 0;
+}
+
+static int cmp_str(const void *a, const void *b)
+{
+    return _stricmp((const char *)a, (const char *)b);
+}
+
+static int list_images(const char *dir, char files[][PROFILE_PATH_MAX],
+                       int max, char *err, size_t errsz)
+{
+    WIN32_FIND_DATAA fd;
+    HANDLE h;
+    char pattern[PROFILE_PATH_MAX];
+    int count = 0;
+
+    path_join(pattern, sizeof(pattern), dir, "*");
+    h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) {
+        snprintf(err, errsz, "cannot list directory: %s", dir);
+        return -1;
+    }
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            continue;
+        }
+        if (!has_image_ext(fd.cFileName) || count >= max) {
+            continue;
+        }
+        path_join(files[count], PROFILE_PATH_MAX, dir, fd.cFileName);
+        ++count;
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+
+    qsort(files, (size_t)count, sizeof(files[0]), cmp_str);
+    if (!count) {
+        snprintf(err, errsz, "no images found in %s", dir);
+        return -1;
+    }
+    return count;
+}
+
+static void stem_of(const char *file, char *stem, size_t stem_sz)
+{
+    const char *name = base_name(file);
+    const char *dot = strrchr(name, '.');
+    size_t n = dot ? (size_t)(dot - name) : strlen(name);
+    if (n >= stem_sz) {
+        n = stem_sz - 1;
+    }
+    memcpy(stem, name, n);
+    stem[n] = '\0';
+}
+
+static int parse_rgb_suffix(const char *stem, char *code, size_t code_sz,
+                            unsigned char *r, unsigned char *g,
+                            unsigned char *b)
+{
+    char tmp[PROFILE_CODE_MAX];
+    char *last;
+    char *mid;
+    char *first;
+    int vals[3];
+
+    snprintf(tmp, sizeof(tmp), "%s", stem);
+
+    last = strrchr(tmp, '-');
+    if (!last) {
+
+        return -1;
+    }
+    *last = '\0';
+    vals[2] = atoi(last + 1);
+    mid = strrchr(tmp, '-');
+    if (!mid) {
+
+        return -1;
+    }
+    *mid = '\0';
+    vals[1] = atoi(mid + 1);
+    first = strrchr(tmp, '_');
+    if (!first) {
+        first = strrchr(tmp, '-');
+    }
+    if (!first) {
+
+        return -1;
+    }
+    *first = '\0';
+    vals[0] = atoi(first + 1);
+
+    if (tmp[0] == '\0') {
+        return -1;
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (vals[i] < 0 || vals[i] > 255) {
+            return -1;
+        }
+    }
+    snprintf(code, code_sz, "%s", tmp);
+    *r = (unsigned char)vals[0];
+    *g = (unsigned char)vals[1];
+    *b = (unsigned char)vals[2];
+    return 0;
+}
+
+static ref_row_t *match_csv(ref_table_t *refs, const char *stem,
+                            const char *file, file_ref_t *out)
+{
+    char code[PROFILE_CODE_MAX];
+    ref_row_t *row;
+
+    if (!refs) {
+        return NULL;
+    }
+    for (int i = 0; i < refs->count; ++i) {
+        if (refs->rows[i].file[0] &&
+            _stricmp(base_name(refs->rows[i].file), base_name(file)) == 0) {
+            snprintf(out->code, sizeof(out->code), "%s",
+                     refs->rows[i].code);
+            return &refs->rows[i];
+        }
+    }
+
+    row = ref_find_row(refs, stem);
+    if (row) {
+        snprintf(out->code, sizeof(out->code), "%s", row->code);
+        return row;
+    }
+
+    snprintf(code, sizeof(code), "%s", stem);
+    for (;;) {
+        char *us = strrchr(code, '_');
+        if (!us || !isdigit((unsigned char)us[1])) {
+            break;
+        }
+        *us = '\0';
+        row = ref_find_row(refs, code);
+        if (row) {
+            snprintf(out->code, sizeof(out->code), "%s", row->code);
+            return row;
+        }
+    }
+    return NULL;
+}
+
+static int resolve_file_ref(ref_table_t *refs, const char *file,
+                            file_ref_t *out)
+{
+    char stem[PROFILE_CODE_MAX];
+    ref_row_t *row;
+
+    memset(out, 0, sizeof(*out));
+    stem_of(file, stem, sizeof(stem));
+    row = match_csv(refs, stem, file, out);
+    if (row) {
+        return 0;
+    }
+    if (refs) {
+        return -1;
+    }
+    {
+        int prc = parse_rgb_suffix(stem, out->code, sizeof(out->code),
+                                   &out->r, &out->g, &out->b);
+
+        if (prc == 0) {
+            out->has_rgb = 1;
+            return 0;
+        }
+    }
+
+    return -1;
+}
+
+static int find_patch(patch_set_t *set, const char *code)
+{
+    char want[PROFILE_CODE_MAX];
+    char have[PROFILE_CODE_MAX];
+
+    code_normalize(code, want, sizeof(want));
+    for (int i = 0; i < set->count; ++i) {
+        code_normalize(set->items[i].code, have, sizeof(have));
+        if (strcmp(want, have) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void fill_ref(patch_t *patch, const file_ref_t *fref,
+                     ref_row_t *row)
+{
+    patch->has_ref = 1;
+    if (row) {
+        patch->ref_space = row->ref_space;
+        patch->L = row->L;
+        patch->a = row->a;
+        patch->b = row->b;
+        patch->r = row->r;
+        patch->g = row->g;
+        patch->bb = row->bb;
+    } else {
+        patch->ref_space = 1;
+        patch->r = fref->r;
+        patch->g = fref->g;
+        patch->bb = fref->b;
+    }
+}
+
+static int collect_patches(const char *dir, ref_table_t *refs, double trim,
+                           patch_set_t *set, int *warnings,
+                           char *err, size_t errsz)
+{
+    char (*files)[PROFILE_PATH_MAX] = (char (*)[PROFILE_PATH_MAX])calloc(PROFILE_MAX_PATCHES * PROFILE_MAX_REPEATS, PROFILE_PATH_MAX);
+    int nfiles;
+    int unmatched = 0;
+
+    (void)trim;
+    memset(set, 0, sizeof(*set));
+    if (!files) {
+        snprintf(err, errsz, "out of memory");
+        return -1;
+    }
+    *warnings = 0;
+    nfiles = list_images(dir, files, PROFILE_MAX_PATCHES * PROFILE_MAX_REPEATS,
+                         err, errsz);
+    if (nfiles < 0) {
+        return -1;
+    }
+
+    for (int i = 0; i < nfiles; ++i) {
+        file_ref_t fref;
+        ref_row_t *row;
+        int idx;
+        patch_t *p;
+
+        if (resolve_file_ref(refs, files[i], &fref) != 0) {
+            ++unmatched;
+            continue;
+        }
+        row = refs ? ref_find_row(refs, fref.code) : NULL;
+        idx = find_patch(set, fref.code);
+        if (idx < 0) {
+            if (set->count >= PROFILE_MAX_PATCHES) {
+                snprintf(err, errsz, "too many patches");
+                return -1;
+            }
+            idx = set->count++;
+            p = &set->items[idx];
+            memset(p, 0, sizeof(*p));
+            snprintf(p->code, sizeof(p->code), "%s", fref.code);
+            fill_ref(p, &fref, row);
+        }
+        p = &set->items[idx];
+        if (p->file_count >= PROFILE_MAX_REPEATS) {
+            ++(*warnings);
+            continue;
+        }
+        memcpy(p->files[p->file_count], files[i], PROFILE_PATH_MAX);
+        ++p->file_count;
+    }
+
+    if (unmatched) {
+        snprintf(err, errsz,
+                 "%d image(s) have no reference (CSV/name); first: %.400s",
+                 unmatched, base_name(files[0]));
+        return -1;
+    }
+    if (!set->count) {
+        snprintf(err, errsz, "no patches with references");
+        return -1;
+    }
+    if (refs) {
+        for (int i = 0; i < refs->count; ++i) {
+            if (find_patch(set, refs->rows[i].code) < 0) {
+                ++(*warnings);
+                printf("warning: CSV row without image: %s\n",
+                       refs->rows[i].code);
+            }
+        }
+    }
+    free(files);
+    return 0;
+}
+
+static int measure_patches(patch_set_t *set, double trim, int *warnings,
+                           char *err, size_t errsz)
+{
+    for (int i = 0; i < set->count; ++i) {
+        patch_t *p = &set->items[i];
+        image_t first;
+        patch_stats_t st;
+        double means[PROFILE_MAX_REPEATS][3];
+        double diff_hist[3][256];
+        double sum[3] = { 0.0, 0.0, 0.0 };
+        int pairs = 0;
+        int used = 1;
+
+        memset(diff_hist, 0, sizeof(diff_hist));
+        if (image_load(p->files[0], &first, err, errsz) != 0) {
+            return -1;
+        }
+        if (patch_stats(&first, trim, &st, err, errsz) != 0) {
+            image_free(&first);
+            return -1;
+        }
+        if (st.roi_w < 32 || st.roi_h < 32) {
+            printf("warning: %s ROI is only %dx%d px\n", p->code,
+                   st.roi_w, st.roi_h);
+            ++(*warnings);
+        }
+        p->stats = st;
+        for (int c = 0; c < 3; ++c) {
+            means[0][c] = st.mean[c];
+            sum[c] += st.mean[c];
+        }
+
+        for (int f = 1; f < p->file_count; ++f) {
+            image_t img;
+            patch_stats_t st2;
+
+            if (image_load(p->files[f], &img, err, errsz) != 0) {
+                image_free(&first);
+                return -1;
+            }
+            if (img.w != first.w || img.h != first.h) {
+                printf("warning: %s repeat %d has different size; skipped\n",
+                       p->code, f);
+                image_free(&img);
+                ++(*warnings);
+                continue;
+            }
+            if (patch_stats(&img, trim, &st2, err, errsz) != 0) {
+                image_free(&img);
+                image_free(&first);
+                return -1;
+            }
+            for (int c = 0; c < 3; ++c) {
+                means[used][c] = st2.mean[c];
+                sum[c] += st2.mean[c];
+            }
+            ++used;
+
+            {
+                int x0 = (int)lround(trim * first.w);
+                int y0 = (int)lround(trim * first.h);
+                int x1 = first.w - x0;
+                int y1 = first.h - y0;
+                for (int y = y0; y < y1; ++y) {
+                    const unsigned char *a = first.rgb +
+                        ((size_t)y * first.w + x0) * 3u;
+                    const unsigned char *b = img.rgb +
+                        ((size_t)y * img.w + x0) * 3u;
+                    for (int x = x0; x < x1; ++x) {
+                        for (int c = 0; c < 3; ++c) {
+                            int d = abs((int)a[(size_t)x * 3u + c] -
+                                        (int)b[(size_t)x * 3u + c]);
+                            ++diff_hist[c][d];
+                        }
+                    }
+                }
+            }
+            ++pairs;
+            image_free(&img);
+        }
+
+        for (int c = 0; c < 3; ++c) {
+            p->mean[c] = sum[c] / (double)used;
+        }
+        for (int c = 0; c < 3; ++c) {
+            double v = 0.0;
+            for (int f = 0; f < used; ++f) {
+                double d = means[f][c] - p->mean[c];
+                v += d * d;
+            }
+            p->temporal_sigma[c] = (used > 1)
+                ? sqrt(v / (double)(used - 1)) : 0.0;
+        }
+        if (pairs > 0) {
+            int x0 = (int)lround(trim * first.w);
+            int y0 = (int)lround(trim * first.h);
+            int x1 = first.w - x0;
+            int y1 = first.h - y0;
+            double npx = (double)(x1 - x0) * (y1 - y0) * pairs;
+            for (int c = 0; c < 3; ++c) {
+                double acc = 0.0;
+                double median = 0.0;
+                for (int d = 0; d < 256; ++d) {
+                    acc += diff_hist[c][d];
+                    if (acc > npx / 2.0) {
+                        median = d;
+                        break;
+                    }
+                }
+                p->temporal_pixel[c] = median / sqrt(2.0);
+            }
+        }
+        image_free(&first);
+
+        if (st.clip0[0] > 0.5 || st.clip0[1] > 0.5 || st.clip0[2] > 0.5 ||
+            st.clip255[0] > 0.5 || st.clip255[1] > 0.5 ||
+            st.clip255[2] > 0.5) {
+            printf("warning: %s has clipping (0: %.2f/%.2f/%.2f%%, "
+                   "255: %.2f/%.2f/%.2f%%)\n", p->code,
+                   st.clip0[0], st.clip0[1], st.clip0[2],
+                   st.clip255[0], st.clip255[1], st.clip255[2]);
+            ++(*warnings);
+        }
+        if (st.std[0] > 2.0 || st.std[1] > 2.0 || st.std[2] > 2.0) {
+            printf("warning: %s spatial sigma is high (%.1f/%.1f/%.1f)\n",
+                   p->code, st.std[0], st.std[1], st.std[2]);
+            ++(*warnings);
+        }
+    }
+    return 0;
+}
+
+static void print_patch_table(const patch_set_t *set, const double *de)
+{
+    printf("%-14s %7s %7s %7s  %5s  %5s  %5s  %6s\n",
+           "patch", "R", "G", "B", "sigR", "sigG", "sigB", "dE00");
+    for (int i = 0; i < set->count; ++i) {
+        const patch_t *p = &set->items[i];
+        printf("%-14s %7.1f %7.1f %7.1f  %5.1f  %5.1f  %5.1f  %6.2f\n",
+               p->code, p->mean[0], p->mean[1], p->mean[2],
+               p->stats.std[0], p->stats.std[1], p->stats.std[2],
+               de ? de[i] : 0.0);
+    }
+}
+
+static int write_report(const char *path, const patch_set_t *set,
+                        const ref_table_t *refs,
+                        const profile_model_t *model, const double *de,
+                        double mean_de, double p95_de, double max_de,
+                        int warnings)
+{
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        return -1;
+    }
+    fprintf(f, "# hp5400scan colour profile report\n\n");
+    if (refs) {
+        fprintf(f, "- source: %s\n", refs->source[0] ? refs->source : "?");
+        fprintf(f, "- illuminant: %s, observer: %d\n",
+                refs->illuminant ? "D50" : "D65", refs->observer);
+    }
+    fprintf(f, "- patches: %d, warnings: %d\n", set->count, warnings);
+    if (model) {
+        fprintf(f, "- gamma: %.3f %.3f %.3f\n", model->gamma[0],
+                model->gamma[1], model->gamma[2]);
+        fprintf(f, "- white xy: %.5f %.5f\n", model->white_xy[0],
+                model->white_xy[1]);
+        fprintf(f, "- mean dE00: %.2f, p95: %.2f, max: %.2f\n\n",
+                mean_de, p95_de, max_de);
+    }
+    fprintf(f, "| patch | R | G | B | sigma R/G/B | clip0 %% | clip255 %% | "
+               "temporal | dE00 |\n");
+    fprintf(f, "|---|---|---|---|---|---|---|---|---|\n");
+    for (int i = 0; i < set->count; ++i) {
+        const patch_t *p = &set->items[i];
+        double clip0 = p->stats.clip0[0];
+        double clip255 = p->stats.clip255[0];
+        double temp = p->temporal_sigma[0];
+        if (p->stats.clip0[1] > clip0) clip0 = p->stats.clip0[1];
+        if (p->stats.clip0[2] > clip0) clip0 = p->stats.clip0[2];
+        if (p->stats.clip255[1] > clip255) clip255 = p->stats.clip255[1];
+        if (p->stats.clip255[2] > clip255) clip255 = p->stats.clip255[2];
+        if (p->temporal_sigma[1] > temp) temp = p->temporal_sigma[1];
+        if (p->temporal_sigma[2] > temp) temp = p->temporal_sigma[2];
+        fprintf(f, "| %s | %.1f | %.1f | %.1f | %.2f/%.2f/%.2f | %.2f | "
+                   "%.2f | %.2f | %.2f |\n",
+                p->code, p->mean[0], p->mean[1], p->mean[2],
+                p->stats.std[0], p->stats.std[1], p->stats.std[2],
+                clip0, clip255, temp, de ? de[i] : 0.0);
+    }
+    fclose(f);
+    return 0;
+}
+
+static int cmd_build(const char *patches_dir, const char *ref_path,
+                     const char *out_icc, const char *report_path,
+                     double trim, double forced_gamma)
+{
+    ref_table_t refs;
+    ref_table_t *refs_ptr = NULL;
+    patch_set_t *set = (patch_set_t *)calloc(1, sizeof(*set));
+    if (!set) {
+        fprintf(stderr, "error: out of memory\n");
+        if (refs_ptr) {
+            ref_free(&refs);
+        }
+        return 1;
+    }
+    profile_model_t model;
+    double de[PROFILE_MAX_PATCHES];
+    double mean_de = 0.0;
+    double p95 = 0.0;
+    double max_de = 0.0;
+    int worst = 0;
+    int warnings = 0;
+    char err[512];
+    char desc[256];
+
+    if (ref_path) {
+        if (ref_load_csv(ref_path, &refs, err, sizeof(err)) != 0) {
+            fprintf(stderr, "error: %s\n", err);
+            return 1;
+        }
+        refs_ptr = &refs;
+    }
+    if (collect_patches(patches_dir, refs_ptr, trim, set, &warnings,
+                        err, sizeof(err)) != 0) {
+        fprintf(stderr, "error: %s\n", err);
+        if (refs_ptr) {
+            ref_free(&refs);
+        }
+        return 1;
+    }
+    if (measure_patches(set, trim, &warnings, err, sizeof(err)) != 0) {
+        fprintf(stderr, "error: %s\n", err);
+        if (refs_ptr) {
+            ref_free(&refs);
+        }
+        return 1;
+    }
+    if (fit_model(set->items, set->count, refs_ptr, forced_gamma, &model,
+                  &mean_de, err, sizeof(err)) != 0) {
+        fprintf(stderr, "error: %s\n", err);
+        if (refs_ptr) {
+            ref_free(&refs);
+        }
+        return 1;
+    }
+    snprintf(desc, sizeof(desc), "hp5400scan profile (%s, gamma %.2f/%.2f/%.2f)",
+             refs_ptr && refs_ptr->date[0] ? refs_ptr->date : "no date",
+             model.gamma[0], model.gamma[1], model.gamma[2]);
+    if (write_icc(&model, out_icc, desc, err, sizeof(err)) != 0) {
+        fprintf(stderr, "error: %s\n", err);
+        if (refs_ptr) {
+            ref_free(&refs);
+        }
+        return 1;
+    }
+    if (check_profile(out_icc, set->items, set->count, refs_ptr, &mean_de,
+                      &p95, &max_de, &worst, de, err, sizeof(err)) != 0) {
+        fprintf(stderr, "error: %s\n", err);
+        if (refs_ptr) {
+            ref_free(&refs);
+        }
+        return 1;
+    }
+
+    printf("profile: %s\n", out_icc);
+    printf("patches: %d (%d warnings), gamma %.2f/%.2f/%.2f\n",
+           set->count, warnings, model.gamma[0], model.gamma[1],
+           model.gamma[2]);
+    printf("dE00: mean %.2f, p95 %.2f, max %.2f (worst: %s)\n",
+           mean_de, p95, max_de, set->items[worst].code);
+    print_patch_table(set, de);
+    if (report_path) {
+        if (write_report(report_path, set, refs_ptr, &model, de, mean_de,
+                         p95, max_de, warnings) != 0) {
+            fprintf(stderr, "warning: cannot write report %s\n", report_path);
+        }
+    }
+    if (refs_ptr) {
+        ref_free(&refs);
+    }
+    return 0;
+}
+
+static int cmd_check(const char *patches_dir, const char *ref_path,
+                     const char *icc_path, const char *report_path,
+                     double trim)
+{
+    ref_table_t refs;
+    ref_table_t *refs_ptr = NULL;
+    patch_set_t *set = (patch_set_t *)calloc(1, sizeof(*set));
+    if (!set) {
+        fprintf(stderr, "error: out of memory\n");
+        if (refs_ptr) {
+            ref_free(&refs);
+        }
+        return 1;
+    }
+    double de[PROFILE_MAX_PATCHES];
+    double mean_de = 0.0;
+    double p95 = 0.0;
+    double max_de = 0.0;
+    int worst = 0;
+    int warnings = 0;
+    char err[512];
+
+    if (ref_path) {
+        if (ref_load_csv(ref_path, &refs, err, sizeof(err)) != 0) {
+            fprintf(stderr, "error: %s\n", err);
+            return 1;
+        }
+        refs_ptr = &refs;
+    }
+    if (collect_patches(patches_dir, refs_ptr, trim, set, &warnings,
+                        err, sizeof(err)) != 0) {
+        fprintf(stderr, "error: %s\n", err);
+        if (refs_ptr) {
+            ref_free(&refs);
+        }
+        return 1;
+    }
+    if (measure_patches(set, trim, &warnings, err, sizeof(err)) != 0) {
+        fprintf(stderr, "error: %s\n", err);
+        if (refs_ptr) {
+            ref_free(&refs);
+        }
+        return 1;
+    }
+    if (check_profile(icc_path, set->items, set->count, refs_ptr, &mean_de,
+                      &p95, &max_de, &worst, de, err, sizeof(err)) != 0) {
+        fprintf(stderr, "error: %s\n", err);
+        if (refs_ptr) {
+            ref_free(&refs);
+        }
+        return 1;
+    }
+
+    printf("profile: %s\n", icc_path);
+    printf("patches: %d (%d warnings)\n", set->count, warnings);
+    printf("dE00: mean %.2f, p95 %.2f, max %.2f (worst: %s)\n",
+           mean_de, p95, max_de, set->items[worst].code);
+    print_patch_table(set, de);
+    if (report_path) {
+        if (write_report(report_path, set, refs_ptr, NULL, de, mean_de,
+                         p95, max_de, warnings) != 0) {
+            fprintf(stderr, "warning: cannot write report %s\n", report_path);
+        }
+    }
+    if (refs_ptr) {
+        ref_free(&refs);
+    }
+    return 0;
+}
+
+static int cmd_template(const char *codes, const char *out_path)
+{
+    FILE *f;
+    char *copy;
+    char *p;
+
+    if (!codes || !out_path) {
+        fprintf(stderr, "error: --codes and --out are required\n");
+        return 1;
+    }
+    copy = _strdup(codes);
+    if (!copy) {
+        return 1;
+    }
+    f = fopen(out_path, "w");
+    if (!f) {
+        fprintf(stderr, "error: cannot write %s\n", out_path);
+        free(copy);
+        return 1;
+    }
+    fprintf(f, "# source=; date=\n");
+    fprintf(f, "# illuminant=D65; observer=2\n");
+    fprintf(f, "code;L;a;b\n");
+    p = copy;
+    while (p && *p) {
+        char *comma = strchr(p, ',');
+        if (comma) {
+            *comma = '\0';
+        }
+        while (*p && isspace((unsigned char)*p)) {
+            ++p;
+        }
+        if (*p) {
+            fprintf(f, "%s;;;\n", p);
+        }
+        p = comma ? comma + 1 : NULL;
+    }
+    fclose(f);
+    free(copy);
+    printf("template: %s\n", out_path);
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    const char *cmd;
+    const char *patches = NULL;
+    const char *ref = NULL;
+    const char *out = NULL;
+    const char *profile = NULL;
+    const char *report = NULL;
+    const char *codes = NULL;
+    double trim = 0.20;
+    double gamma = 0.0;
+
+    if (argc < 2) {
+        usage();
+        return 1;
+    }
+    cmd = argv[1];
+
+    if (strcmp(cmd, "--help") == 0 || strcmp(cmd, "-h") == 0) {
+        usage();
+        return 0;
+    }
+    if (strcmp(cmd, "--version") == 0) {
+        printf("hp5400profile %s\n", HP5400SCAN_VERSION);
+        return 0;
+    }
+
+    if (strcmp(cmd, "selftest") == 0) {
+        char err[512];
+        if (profile_selftest(err, sizeof(err)) != 0) {
+            fprintf(stderr, "selftest FAILED: %s\n", err);
+            return 1;
+        }
+        printf("selftest OK\n");
+        return 0;
+    }
+
+    for (int i = 2; i < argc; ++i) {
+        if (strcmp(argv[i], "--patches") == 0 && i + 1 < argc) {
+            patches = argv[++i];
+        } else if (strcmp(argv[i], "--ref") == 0 && i + 1 < argc) {
+            ref = argv[++i];
+        } else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc) {
+            out = argv[++i];
+        } else if (strcmp(argv[i], "--profile") == 0 && i + 1 < argc) {
+            profile = argv[++i];
+        } else if (strcmp(argv[i], "--report") == 0 && i + 1 < argc) {
+            report = argv[++i];
+        } else if (strcmp(argv[i], "--codes") == 0 && i + 1 < argc) {
+            codes = argv[++i];
+        } else if (strcmp(argv[i], "--trim") == 0 && i + 1 < argc) {
+            trim = atof(argv[++i]);
+        } else if (strcmp(argv[i], "--gamma") == 0 && i + 1 < argc) {
+            gamma = atof(argv[++i]);
+        } else {
+            fprintf(stderr, "unknown argument: %s\n", argv[i]);
+            usage();
+            return 1;
+        }
+    }
+
+    if (strcmp(cmd, "build") == 0) {
+        if (!patches || !out) {
+            fprintf(stderr, "error: --patches and --out are required\n");
+            return 1;
+        }
+        return cmd_build(patches, ref, out, report, trim, gamma);
+    }
+    if (strcmp(cmd, "check") == 0) {
+        if (!patches || !profile) {
+            fprintf(stderr, "error: --patches and --profile are required\n");
+            return 1;
+        }
+        return cmd_check(patches, ref, profile, report, trim);
+    }
+    if (strcmp(cmd, "template") == 0) {
+        return cmd_template(codes, out);
+    }
+
+    fprintf(stderr, "unknown command: %s\n", cmd);
+    usage();
+    return 1;
+}
+

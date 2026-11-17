@@ -7,6 +7,7 @@
 
 %BUILD%\hp5400scan.exe
 %BUILD%\hp5400gui.exe
+%BUILD%\hp5400profile.exe
 scan_preview.bat
 scan_document.bat
 scan_photo.bat

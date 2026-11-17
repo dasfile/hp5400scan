@@ -40,11 +40,11 @@ The release binaries link lcms2 statically. The lcms2 source is not committed;
 lcms2 is missing, CMake builds the scanner without it (`Built-in curves` and
 `No correction (raw)` still work).
 
-## stb_image_write
+## stb headers
 
 - Project: <https://github.com/nothings/stb>
-- File: `third_party/stb/stb_image_write.h`
-- License: Public Domain / MIT (see the file header)
+- Files: `third_party/stb/stb_image_write.h`, `third_party/stb/stb_image.h`
+- License: Public Domain / MIT (see the file headers)
 
 ## Build/runtime
 

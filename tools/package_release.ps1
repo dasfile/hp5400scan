@@ -60,8 +60,12 @@ foreach ($line in (Get-Content -LiteralPath $List)) {
 
 $Strip = 'C:\mingw64\bin\strip.exe'
 if (Test-Path $Strip) {
-    & $Strip (Join-Path $Stage 'hp5400scan.exe')
-    & $Strip (Join-Path $Stage 'hp5400gui.exe')
+    foreach ($exe in @('hp5400scan.exe', 'hp5400gui.exe', 'hp5400profile.exe')) {
+        $path = Join-Path $Stage $exe
+        if (Test-Path -LiteralPath $path) {
+            & $Strip $path
+        }
+    }
 }
 
 $Hashes = Get-ChildItem $Stage -Recurse -File |

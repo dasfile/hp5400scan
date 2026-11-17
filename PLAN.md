@@ -1248,7 +1248,7 @@ hp5400scan-v0.1.0-win64.zip
 - [x] При ICC встроенные tone-curves выключаются: профиль описывает всю цепочку.
 - [x] Порядок: сенсор → ICC input → sRGB → brightness/contrast → sharpen → запись.
 - [x] Встраивание sRGB-тега: PNG `sRGB`+`gAMA`+`cHRM`, JPEG `APP2`.
-- [ ] `hp5400profile build/check` v1:
+- [x] `hp5400profile build/check` v1 (реализовано, см. src/profile/):
       - файлы `patches\RAL_1003.png`, повторы `_1/_2` усредняются по коду;
       - CSV `code;L;a;b` или `code;R;G;B`; разделитель `;`/`,`; десятичная
         точка/запятая; `# illuminant=D65|D50`, `# observer=2|10`,
@@ -1262,7 +1262,7 @@ hp5400scan-v0.1.0-win64.zip
         предупреждения: clip >0.5%, σ >2 кодов, ΔE повторов >1.0;
       - профиль именуется с датой (`ral-YYYY-MM-DD.icc`); профиль привязан
         к экземпляру/лампе.
-- [ ] `hp5400profile template --codes ...` — скелет CSV без значений.
+- [x] `hp5400profile template --codes ...` — скелет CSV без значений.
 - [ ] `tools/profile/scan_patches.ps1` — только для съёмки листа/по координатам
       (для покадровой съёмки рамкой GUI не нужен).
 - [x] `docs/color.md`: цепочка, методика профилирования, ожидания по ΔE,

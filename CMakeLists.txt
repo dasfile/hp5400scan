@@ -84,6 +84,31 @@ set_target_properties(hp5400scan PROPERTIES
   OUTPUT_NAME "hp5400scan"
 )
 
+if(HP5400_WITH_LCMS2)
+  add_executable(hp5400profile
+    src/profile/profile_main.c
+    src/profile/profile_csv.c
+    src/profile/profile_image.c
+    src/profile/profile_fit.c
+  )
+  target_include_directories(hp5400profile PRIVATE
+    src/profile
+    third_party/stb
+    "${LCMS2_INCLUDE}"
+  )
+  target_compile_definitions(hp5400profile PRIVATE
+    HP5400SCAN_VERSION="${PROJECT_VERSION}"
+  )
+  target_compile_options(hp5400profile PRIVATE
+    -Wall
+    -Wextra
+  )
+  target_link_libraries(hp5400profile PRIVATE
+    "${LCMS2_LIB}"
+    m
+  )
+endif()
+
 add_executable(hp5400gui WIN32
   src/gui_win32.c
 )
