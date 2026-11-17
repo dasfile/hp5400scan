@@ -1096,6 +1096,8 @@ if (!(Test-Path scan.png)) { throw "no scan.png" }
 - `--no-color` вместо `--raw`; JPEG, `--brightness`, `--contrast`.
 - GUI: No color correction, sharpen amount, format selector, Reset.
 - Preview: page aspect и вертикальная ориентация исправлены.
+- Preview: RGB→BGR для 24-bit DIB; цвета в GUI исправлены.
+- GUI: resizable layout, линейки mm/cm/in/px, Units selector.
 
 ---
 

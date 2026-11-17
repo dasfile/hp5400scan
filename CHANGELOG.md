@@ -29,6 +29,8 @@ First public release.
 - Shared `scan_api` layer for CLI and future GUI direct use.
 - GUI: No color correction, sharpen amount, format selector, Reset.
 - GUI preview: page aspect, vertical orientation fix, area selection.
+- GUI preview: RGB→BGR conversion for 24-bit DIB, so colours are correct.
+- GUI: resizable layout, rulers in mm/cm/in/px, Units selector.
 - Documentation, GPLv2 licensing and third-party notices.
 
 ### Fixed

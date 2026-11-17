@@ -36,6 +36,9 @@
 #define IDC_SHARPAMT   1019
 #define IDC_FORMAT     1020
 #define IDC_RESET      1021
+#define IDC_UNITS      1022
+
+#define PREVIEW_RULER  32
 
 #define WM_APP_LOG      (WM_APP + 1)
 #define WM_APP_DONE     (WM_APP + 2)
@@ -50,6 +53,7 @@ static HWND g_sharpen;
 static HWND g_sharpamt;
 static HWND g_nocolor;
 static HWND g_format;
+static HWND g_units;
 static HWND g_preview;
 static HWND g_log;
 static HWND g_status;
@@ -208,6 +212,13 @@ static int preview_load(const char *path)
     }
     fclose(f);
 
+    /* PPM is RGB; 24-bit Windows DIB is BGR. */
+    for (size_t i = 0; i < bytes; i += 3) {
+        unsigned char t = rgb[i];
+        rgb[i] = rgb[i + 2];
+        rgb[i + 2] = t;
+    }
+
     preview_free();
     g_prev_rgb = rgb;
     g_prev_w = w;
@@ -232,16 +243,22 @@ static void preview_dest(HWND hwnd, RECT *r)
         SetRectEmpty(r);
         return;
     }
-    /* Keep the physical page aspect (216 x 297 mm), not the raw
-     * preview pixel aspect. */
+    /* Keep the physical page aspect (216 x 297 mm), with margins for
+     * the rulers on the top and left. */
+    cw -= PREVIEW_RULER;
+    ch -= PREVIEW_RULER;
+    if (cw <= 0 || ch <= 0) {
+        SetRectEmpty(r);
+        return;
+    }
     scale = (double)cw / 216.0;
     if ((double)ch / 297.0 < scale) {
         scale = (double)ch / 297.0;
     }
     r->right = (LONG)(216.0 * scale);
     r->bottom = (LONG)(297.0 * scale);
-    r->left = (cw - r->right) / 2;
-    r->top = (ch - r->bottom) / 2;
+    r->left = PREVIEW_RULER + (cw - r->right) / 2;
+    r->top = PREVIEW_RULER + (ch - r->bottom) / 2;
 }
 
 static void preview_update_area(void)
@@ -287,6 +304,96 @@ static void preview_update_area(void)
     set_status("Area selected from preview");
 }
 
+static void draw_rulers(HDC hdc, const RECT *client, const RECT *dest)
+{
+    int unit;
+    double page_w = 216.0;
+    double page_h = 297.0;
+    double step = 10.0;
+    double label_step = 50.0;
+    int label_every;
+    int i;
+    char text[32];
+    RECT top_band = { 0, 0, client->right, PREVIEW_RULER };
+    RECT left_band = { 0, 0, PREVIEW_RULER, client->bottom };
+    HBRUSH band = GetSysColorBrush(COLOR_BTNFACE);
+    HPEN pen = CreatePen(PS_SOLID, 1, RGB(100, 100, 100));
+    HPEN old_pen;
+    int old_bk;
+    COLORREF old_color;
+
+    if (!g_prev_rgb || IsRectEmpty(dest)) {
+        return;
+    }
+
+    unit = (int)SendMessageA(g_units, CB_GETCURSEL, 0, 0);
+    if (unit == 2) { /* inches */
+        step = 25.4;
+        label_step = 25.4;
+    } else if (unit == 3) { /* image pixels */
+        page_w = g_prev_w;
+        page_h = g_prev_h;
+        step = 100.0;
+        label_step = 500.0;
+    }
+
+    FillRect(hdc, &top_band, band);
+    FillRect(hdc, &left_band, band);
+    old_pen = (HPEN)SelectObject(hdc, pen);
+    old_bk = SetBkMode(hdc, TRANSPARENT);
+    old_color = SetTextColor(hdc, RGB(40, 40, 40));
+
+    label_every = (int)(label_step / step + 0.5);
+    if (label_every < 1) {
+        label_every = 1;
+    }
+
+    for (i = 0; i * step <= page_w + 0.01; ++i) {
+        double v = i * step;
+        int x = dest->left + (int)(v / page_w *
+                                   (dest->right - dest->left));
+        MoveToEx(hdc, x, PREVIEW_RULER - 1, NULL);
+        LineTo(hdc, x, PREVIEW_RULER - 6);
+        if (i % label_every == 0) {
+            if (unit == 1) {
+                snprintf(text, sizeof(text), "%.1f", v / 10.0);
+            } else if (unit == 2) {
+                snprintf(text, sizeof(text), "%d", i + 1);
+            } else {
+                snprintf(text, sizeof(text), "%d", (int)(v + 0.5));
+            }
+            TextOutA(hdc, x + 2, 2, text, (int)strlen(text));
+        }
+    }
+
+    for (i = 0; i * step <= page_h + 0.01; ++i) {
+        double v = i * step;
+        int y = dest->top + (int)(v / page_h *
+                                  (dest->bottom - dest->top));
+        MoveToEx(hdc, PREVIEW_RULER - 1, y, NULL);
+        LineTo(hdc, PREVIEW_RULER - 6, y);
+        if (i % label_every == 0) {
+            if (unit == 1) {
+                snprintf(text, sizeof(text), "%.1f", v / 10.0);
+            } else if (unit == 2) {
+                snprintf(text, sizeof(text), "%d", i + 1);
+            } else {
+                snprintf(text, sizeof(text), "%d", (int)(v + 0.5));
+            }
+            TextOutA(hdc, 2, y + 1, text, (int)strlen(text));
+        }
+    }
+
+    MoveToEx(hdc, 0, PREVIEW_RULER - 1, NULL);
+    LineTo(hdc, PREVIEW_RULER - 1, PREVIEW_RULER - 1);
+    LineTo(hdc, PREVIEW_RULER - 1, 0);
+
+    SetTextColor(hdc, old_color);
+    SetBkMode(hdc, old_bk);
+    SelectObject(hdc, old_pen);
+    DeleteObject(pen);
+}
+
 static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
                                      LPARAM lparam)
 {
@@ -306,7 +413,7 @@ static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
             memset(&bmi, 0, sizeof(bmi));
             bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
             bmi.bmiHeader.biWidth = g_prev_w;
-            bmi.bmiHeader.biHeight = g_prev_h;
+            bmi.bmiHeader.biHeight = -g_prev_h;
             bmi.bmiHeader.biPlanes = 1;
             bmi.bmiHeader.biBitCount = 24;
             bmi.bmiHeader.biCompression = BI_RGB;
@@ -321,6 +428,8 @@ static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
                            "Then drag a rectangle to select the scan area.",
                      -1, &client, DT_CENTER | DT_VCENTER | DT_WORDBREAK);
         }
+
+        draw_rulers(hdc, &client, &dest);
 
         if (g_sel_valid) {
             HPEN pen = CreatePen(PS_DOT, 1, RGB(220, 0, 0));
@@ -465,6 +574,14 @@ static void create_controls(void)
                  450, 120, 100, 24, IDC_FULLPAGE);
     make_control("BUTTON", "Clear", BS_PUSHBUTTON,
                  560, 120, 90, 24, IDC_CLEAR);
+    make_control("STATIC", "Units:", SS_LEFT, 680, 124, 50, 20, 0);
+    g_units = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
+                           735, 120, 80, 160, IDC_UNITS);
+    SendMessageA(g_units, CB_ADDSTRING, 0, (LPARAM)"mm");
+    SendMessageA(g_units, CB_ADDSTRING, 0, (LPARAM)"cm");
+    SendMessageA(g_units, CB_ADDSTRING, 0, (LPARAM)"in");
+    SendMessageA(g_units, CB_ADDSTRING, 0, (LPARAM)"px");
+    SendMessageA(g_units, CB_SETCURSEL, 1, 0);
 
     g_log = make_control("EDIT", "",
                          ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL |
@@ -792,6 +909,33 @@ static void open_output(int with_gimp)
     }
 }
 
+static void layout_controls(HWND hwnd)
+{
+    RECT rc;
+    int width;
+    int height;
+    int top = 150;
+    int margin = 12;
+    int log_width = 420;
+
+    GetClientRect(hwnd, &rc);
+    width = rc.right - rc.left;
+    height = rc.bottom - rc.top;
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+    if (g_log) {
+        MoveWindow(g_log, margin, top, log_width,
+                   height - top - margin, TRUE);
+    }
+    if (g_preview) {
+        int preview_x = margin + log_width + 18;
+        MoveWindow(g_preview, preview_x, top,
+                   width - preview_x - margin,
+                   height - top - margin, TRUE);
+    }
+}
+
 static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 {
     switch (msg) {
@@ -802,11 +946,30 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
         g_cancel_event = CreateEventA(NULL, TRUE, FALSE,
                                       "Local\\hp5400scan_cancel");
         SetTimer(hwnd, 1, 500, NULL);
+        layout_controls(hwnd);
         return 0;
+
+    case WM_SIZE:
+        if (wparam != SIZE_MINIMIZED) {
+            layout_controls(hwnd);
+            InvalidateRect(g_preview, NULL, TRUE);
+        }
+        return 0;
+
+    case WM_GETMINMAXINFO: {
+        MINMAXINFO *mmi = (MINMAXINFO *)lparam;
+        mmi->ptMinTrackSize.x = 900;
+        mmi->ptMinTrackSize.y = 600;
+        return 0;
+    }
 
     case WM_COMMAND:
         if (LOWORD(wparam) == IDC_PROFILE && HIWORD(wparam) == CBN_SELCHANGE) {
             apply_profile((int)SendMessageA(g_profile, CB_GETCURSEL, 0, 0));
+            return 0;
+        }
+        if (LOWORD(wparam) == IDC_UNITS && HIWORD(wparam) == CBN_SELCHANGE) {
+            InvalidateRect(g_preview, NULL, TRUE);
             return 0;
         }
         if (HIWORD(wparam) == BN_CLICKED) {
@@ -866,6 +1029,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                                         (LPARAM)"PNG");
                 if (pos >= 0) SendMessageA(g_format, CB_SETCURSEL, (WPARAM)pos, 0);
                 SendMessageA(g_profile, CB_SETCURSEL, 1, 0);
+                SendMessageA(g_units, CB_SETCURSEL, 1, 0);
                 SetWindowTextA(g_area, "0,0,216,297");
                 SetWindowTextA(g_sharpamt, "50");
                 SendMessageA(g_sharpen, BM_SETCHECK, BST_UNCHECKED, 0);
