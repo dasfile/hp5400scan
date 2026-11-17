@@ -41,3 +41,23 @@ __pycache__/
 # Local backups
 PLAN.md.v1.bak
 *.bak
+
+# Test and debug artefacts (test runs write into tests\ and the repo root)
+/tests/*.png
+/tests/*.ppm
+/tests/*.pgm
+/tests/*.jpg
+/tests/*.jpeg
+/tests/*.dat
+/scans/
+*.log
+*.zip
+*.bmp
+
+# OS / IDE / agent junk
+Thumbs.db
+desktop.ini
+.DS_Store
+.vs/
+.idea/
+.claude/

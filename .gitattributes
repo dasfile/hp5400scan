@@ -1,0 +1,17 @@
+# Normalise text files to LF in the repository; keep Windows scripts CRLF.
+* text=auto eol=lf
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ppm binary
+*.pgm binary
+*.zip binary
+
+# Keep these text
+*.svg text

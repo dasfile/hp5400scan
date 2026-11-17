@@ -3,14 +3,21 @@
 
 ## 1. Репозиторий
 
+Создать репозиторий на GitHub один раз: **New repository → Public**, без
+готовых README, .gitignore и лицензии — они уже есть в проекте.
+В поле лицензии выбрать **GNU General Public License v2.0**.
+
 ```powershell
-git init
 git branch -M main
 git add -A
+git add --renormalize .
 git commit -m "Initial public release: HP ScanJet 5400C/5470C/5490C on Windows x64"
 git remote add origin https://github.com/<user>/hp5400scan.git
 git push -u origin main
 ```
+
+`<user>` — твой GitHub-логин. Аутентификация выполняется через Git Credential
+Manager или Personal Access Token; учётные данные в репозитории не хранятся.
 
 Suggested GitHub topics:
 
@@ -32,6 +39,9 @@ scanner hp-scanjet sane winusb libusb windows twain gimp
 dist\hp5400scan-v0.1.0-win64.zip
 ```
 
+Скрипт сам пересоздаёт `build-release-pkg\` и `dist\`, поэтому эти каталоги
+не коммитятся — они в `.gitignore`.
+
 Проверить:
 
 - `hp5400scan.exe --smoke` из распакованного zip;
@@ -40,6 +50,9 @@ dist\hp5400scan-v0.1.0-win64.zip
 - содержимое zip и `SHA256SUMS.txt`.
 
 ## 3. Тег и GitHub Actions
+
+Перед тегом убедиться, что workflow `build` на `main` зелёный: тег `v*`
+запускает `release.yml`, и релиз не должен собираться из сломанного коммита.
 
 ```powershell
 git tag v0.1.0
