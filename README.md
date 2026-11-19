@@ -96,7 +96,7 @@ CLI:
 Цвет: [docs/color.md](docs/color.md) — три режима (Built-in curves / raw / ICC),
 профилирование, ограничения.
 
-Профилирование плашек:
+Профилирование плашек (пошагово — [docs/profiling.md](docs/profiling.md)):
 
 ```powershell
 hp5400profile stats --patches patches

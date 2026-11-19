@@ -30,6 +30,7 @@ docs\troubleshooting.md
 docs\sane-port-patches.md
 docs\release-notes.md
 docs\color.md
+docs\profiling.md
 docs\images\gui.png
 docs\images\gimp-menu.svg
 docs\images\zadig-steps.svg

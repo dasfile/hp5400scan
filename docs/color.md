@@ -1,6 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Цвет и ICC
 
+Пошаговая инструкция для пользователя — [profiling.md](profiling.md).
+Ниже — технические детали.
+
 ## Три режима
 
 | Режим | Что делает | CLI |
