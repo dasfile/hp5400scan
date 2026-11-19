@@ -46,6 +46,7 @@
 #define IDC_Y          1028
 #define IDC_COLOR      1029
 #define IDC_ICCBROWSE  1030
+#define IDC_GAMMA      1031
 
 #define PREVIEW_RULER  32
 
@@ -80,6 +81,7 @@ static HWND g_output;
 static HWND g_profile;
 static HWND g_sharpen;
 static HWND g_sharpamt;
+static HWND g_gamma_edit;
 static HWND g_color;
 static HWND g_icc_browse;
 static HWND g_format;
@@ -1113,6 +1115,9 @@ static void create_controls(void)
                              680, 88, 80, 24, IDC_SHARPEN);
     g_sharpamt = make_control("EDIT", "50", ES_NUMBER | WS_BORDER,
                               765, 88, 45, 24, IDC_SHARPAMT);
+    make_control("STATIC", "Gamma:", SS_LEFT, 820, 88, 45, 20, 0);
+    g_gamma_edit = make_control("EDIT", "0", ES_AUTOHSCROLL | WS_BORDER,
+                                870, 88, 60, 24, IDC_GAMMA);
     make_control("STATIC", "Color:", SS_LEFT, 820, 124, 45, 20, 0);
     g_color = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
                            868, 120, 170, 260, IDC_COLOR);
@@ -1281,6 +1286,15 @@ static void save_gui_settings(void)
     if (g_icc_path[0]) {
         fprintf(f, "icc=%s\n", g_icc_path);
     }
+    if (g_gamma_edit) {
+        char text[32];
+        double gv;
+        get_text(g_gamma_edit, text, sizeof(text));
+        gv = atof(text);
+        if (gv > 0.0) {
+            fprintf(f, "gamma=%.3f\n", gv);
+        }
+    }
     fclose(f);
 }
 
@@ -1370,6 +1384,9 @@ static void select_color_mode(int mode, const char *path)
     if (g_color) {
         SendMessageA(g_color, CB_SETCURSEL, (WPARAM)index, 0);
     }
+    if (g_gamma_edit) {
+        EnableWindow(g_gamma_edit, mode == 0);
+    }
 
     if (mode == 1) {
         snprintf(log, sizeof(log), "[COLOR] no correction (raw)\r\n");
@@ -1409,6 +1426,7 @@ static void load_gui_settings(void)
     char line[1024];
     char mode[32] = "";
     char icc[ICC_PATH_MAX] = "";
+    char gamma[32] = "";
     FILE *f;
 
     gui_ini_path(path, sizeof(path));
@@ -1427,9 +1445,16 @@ static void load_gui_settings(void)
             snprintf(mode, sizeof(mode), "%.*s", (int)sizeof(mode) - 1, line + 5);
         } else if (strncmp(line, "icc=", 4) == 0) {
             snprintf(icc, sizeof(icc), "%.*s", (int)sizeof(icc) - 1, line + 4);
+        } else if (strncmp(line, "gamma=", 6) == 0) {
+            snprintf(gamma, sizeof(gamma), "%.*s", (int)sizeof(gamma) - 1,
+                     line + 6);
         }
     }
     fclose(f);
+
+    if (gamma[0] && g_gamma_edit) {
+        SetWindowTextA(g_gamma_edit, gamma);
+    }
 
     if (strcmp(mode, "raw") == 0) {
         select_color_mode(1, NULL);
@@ -1522,7 +1547,23 @@ static void start_scan(int kind)
             if (n > 200) n = 200;
             snprintf(sharp, sizeof(sharp), " --sharpen %d", n);
         }
-        if (g_color_mode == 1) {
+        if (g_color_mode == 0) {
+            char gtext[32];
+            double gv;
+            get_text(g_gamma_edit, gtext, sizeof(gtext));
+            gv = atof(gtext);
+            if (gv > 0.0) {
+                if (gv < 0.1 || gv > 3.0) {
+                    MessageBoxA(g_hwnd,
+                                "Gamma must be between 0.10 and 3.00 "
+                                "(0 = built-in curves).",
+                                "hp5400scan", MB_ICONWARNING);
+                    InterlockedExchange(&g_busy, 0);
+                    return;
+                }
+                snprintf(color_flags, sizeof(color_flags), " --gamma %.3f", gv);
+            }
+        } else if (g_color_mode == 1) {
             snprintf(color_flags, sizeof(color_flags), " --no-color");
         } else if (g_color_mode == 2 && g_icc_path[0]) {
             snprintf(color_flags, sizeof(color_flags), " --icc \"%s\"",
@@ -1952,6 +1993,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                 if (pos >= 0) SendMessageA(g_format, CB_SETCURSEL, (WPARAM)pos, 0);
                 SendMessageA(g_profile, CB_SETCURSEL, 1, 0);
                 SendMessageA(g_units, CB_SETCURSEL, 0, 0);
+                SetWindowTextA(g_gamma_edit, "0");
                 select_color_mode(0, NULL);
                 SendMessageA(g_preset, CB_SETCURSEL, 0, 0);
                 SendMessageA(g_lock, BM_SETCHECK, BST_UNCHECKED, 0);
