@@ -27,8 +27,9 @@
 - `hp5400scan.exe` — CLI: `--smoke`, `--preview`, `--scan`, `--doctor`,
   `--version` (полный список — `--help`);
 - `hp5400gui.exe` — WinAPI GUI с профилями, preview и областью выделения;
-- `hp5400profile.exe` — ICC-профиль по плашкам (CSV с Lab/RGB, ROI 60%,
-  ΔE00-отчёт), `selftest` для проверки математики;
+- `hp5400profile.exe` — ICC-профиль по плашкам (CSV или HLC в имени:
+  `RAL_250_60_40`, `..._L84_C52_H85`), ROI 60%, ΔE00-отчёт, `stats` и
+  `selftest`;
 - режимы цвета: `Built-in curves`, `No correction (raw)` или свой `.icc`
   (конвертация в sRGB, тег в PNG/JPEG);
 - `hp5400scan.exe --export-icc` — выгрузить встроенные curves в ICC;

@@ -16,15 +16,18 @@ typedef struct {
     char file[PROFILE_PATH_MAX];
     unsigned char r, g, b;
     int has_rgb;
+    int has_lab;
+    double L, a, b_val;
 } file_ref_t;
 
 static void usage(void)
 {
     printf("Usage:\n");
-    printf("  hp5400profile build --patches DIR --ref FILE.csv --out FILE.icc\n");
+    printf("  hp5400profile build --patches DIR [--ref FILE.csv] --out FILE.icc\n");
     printf("                      [--trim 0.20] [--gamma G] [--report FILE.md]\n");
-    printf("  hp5400profile check --patches DIR --ref FILE.csv --profile FILE.icc\n");
+    printf("  hp5400profile check --patches DIR [--ref FILE.csv] --profile FILE.icc\n");
     printf("                      [--trim 0.20] [--report FILE.md]\n");
+    printf("  hp5400profile stats --patches DIR [--trim 0.20]\n");
     printf("  hp5400profile template --codes RAL1003,RAL3020 --out FILE.csv\n");
     printf("  hp5400profile selftest\n");
     printf("\n");
@@ -219,6 +222,31 @@ static ref_row_t *match_csv(ref_table_t *refs, const char *stem,
     return NULL;
 }
 
+static void strip_repeat_suffix(char *stem)
+{
+    char *sep = strrchr(stem, '_');
+    char *sep2 = strrchr(stem, '-');
+
+    if (sep2 > sep) {
+        sep = sep2;
+    }
+    if (!sep || sep == stem) {
+        return;
+    }
+    if (strlen(sep + 1) == 1 && isdigit((unsigned char)sep[1])) {
+        int has_alpha = 0;
+        for (char *p = stem; p < sep; ++p) {
+            if (isalpha((unsigned char)*p)) {
+                has_alpha = 1;
+                break;
+            }
+        }
+        if (has_alpha) {
+            *sep = '\0';
+        }
+    }
+}
+
 static int resolve_file_ref(ref_table_t *refs, const char *file,
                             file_ref_t *out)
 {
@@ -235,10 +263,16 @@ static int resolve_file_ref(ref_table_t *refs, const char *file,
         return -1;
     }
     {
-        int prc = parse_rgb_suffix(stem, out->code, sizeof(out->code),
-                                   &out->r, &out->g, &out->b);
-
-        if (prc == 0) {
+        char clean[PROFILE_CODE_MAX];
+        snprintf(clean, sizeof(clean), "%s", stem);
+        strip_repeat_suffix(clean);
+        if (hlc_parse_stem(clean, out->code, sizeof(out->code),
+                           &out->L, &out->a, &out->b_val) == 0) {
+            out->has_lab = 1;
+            return 0;
+        }
+        if (parse_rgb_suffix(clean, out->code, sizeof(out->code),
+                             &out->r, &out->g, &out->b) == 0) {
             out->has_rgb = 1;
             return 0;
         }
@@ -265,8 +299,9 @@ static int find_patch(patch_set_t *set, const char *code)
 static void fill_ref(patch_t *patch, const file_ref_t *fref,
                      ref_row_t *row)
 {
-    patch->has_ref = 1;
+    patch->has_ref = 0;
     if (row) {
+        patch->has_ref = 1;
         patch->ref_space = row->ref_space;
         patch->L = row->L;
         patch->a = row->a;
@@ -274,7 +309,14 @@ static void fill_ref(patch_t *patch, const file_ref_t *fref,
         patch->r = row->r;
         patch->g = row->g;
         patch->bb = row->bb;
-    } else {
+    } else if (fref->has_lab) {
+        patch->has_ref = 1;
+        patch->ref_space = 0;
+        patch->L = fref->L;
+        patch->a = fref->a;
+        patch->b = fref->b_val;
+    } else if (fref->has_rgb) {
+        patch->has_ref = 1;
         patch->ref_space = 1;
         patch->r = fref->r;
         patch->g = fref->g;
@@ -283,7 +325,7 @@ static void fill_ref(patch_t *patch, const file_ref_t *fref,
 }
 
 static int collect_patches(const char *dir, ref_table_t *refs, double trim,
-                           patch_set_t *set, int *warnings,
+                           int require_refs, patch_set_t *set, int *warnings,
                            char *err, size_t errsz)
 {
     char (*files)[PROFILE_PATH_MAX] = (char (*)[PROFILE_PATH_MAX])calloc(PROFILE_MAX_PATCHES * PROFILE_MAX_REPEATS, PROFILE_PATH_MAX);
@@ -310,8 +352,13 @@ static int collect_patches(const char *dir, ref_table_t *refs, double trim,
         patch_t *p;
 
         if (resolve_file_ref(refs, files[i], &fref) != 0) {
-            ++unmatched;
-            continue;
+            if (require_refs) {
+                ++unmatched;
+                continue;
+            }
+            memset(&fref, 0, sizeof(fref));
+            stem_of(files[i], fref.code, sizeof(fref.code));
+            strip_repeat_suffix(fref.code);
         }
         row = refs ? ref_find_row(refs, fref.code) : NULL;
         idx = find_patch(set, fref.code);
@@ -342,7 +389,7 @@ static int collect_patches(const char *dir, ref_table_t *refs, double trim,
         return -1;
     }
     if (!set->count) {
-        snprintf(err, errsz, "no patches with references");
+        snprintf(err, errsz, "no patches found");
         return -1;
     }
     if (refs) {
@@ -583,7 +630,7 @@ static int cmd_build(const char *patches_dir, const char *ref_path,
         }
         refs_ptr = &refs;
     }
-    if (collect_patches(patches_dir, refs_ptr, trim, set, &warnings,
+    if (collect_patches(patches_dir, refs_ptr, trim, 1, set, &warnings,
                         err, sizeof(err)) != 0) {
         fprintf(stderr, "error: %s\n", err);
         if (refs_ptr) {
@@ -644,6 +691,52 @@ static int cmd_build(const char *patches_dir, const char *ref_path,
     return 0;
 }
 
+static int cmd_stats(const char *patches_dir, double trim)
+{
+    patch_set_t *set = (patch_set_t *)calloc(1, sizeof(*set));
+    int warnings = 0;
+    char err[512];
+
+    if (!set) {
+        fprintf(stderr, "error: out of memory\n");
+        return 1;
+    }
+    if (collect_patches(patches_dir, NULL, trim, 0, set, &warnings,
+                        err, sizeof(err)) != 0) {
+        fprintf(stderr, "error: %s\n", err);
+        free(set);
+        return 1;
+    }
+    if (measure_patches(set, trim, &warnings, err, sizeof(err)) != 0) {
+        fprintf(stderr, "error: %s\n", err);
+        free(set);
+        return 1;
+    }
+
+    printf("%-18s %7s %7s %7s  %5s %5s %5s  %5s %5s %5s  %4s  %4s\n",
+           "patch", "R", "G", "B", "sR", "sG", "sB", "mR", "mG", "mB",
+           "clip", "ROI");
+    for (int i = 0; i < set->count; ++i) {
+        const patch_t *p = &set->items[i];
+        double clip = p->stats.clip0[0];
+        if (p->stats.clip0[1] > clip) clip = p->stats.clip0[1];
+        if (p->stats.clip0[2] > clip) clip = p->stats.clip0[2];
+        if (p->stats.clip255[0] > clip) clip = p->stats.clip255[0];
+        if (p->stats.clip255[1] > clip) clip = p->stats.clip255[1];
+        if (p->stats.clip255[2] > clip) clip = p->stats.clip255[2];
+        printf("%-18s %7.1f %7.1f %7.1f  %5.1f %5.1f %5.1f  %5.1f %5.1f %5.1f  %4.1f  %4dx%-4d\n",
+               p->code, p->mean[0], p->mean[1], p->mean[2],
+               p->stats.std[0], p->stats.std[1], p->stats.std[2],
+               p->stats.mad[0], p->stats.mad[1], p->stats.mad[2],
+               clip, p->stats.roi_w, p->stats.roi_h);
+    }
+    if (warnings) {
+        printf("%d warning(s)\n", warnings);
+    }
+    free(set);
+    return 0;
+}
+
 static int cmd_check(const char *patches_dir, const char *ref_path,
                      const char *icc_path, const char *report_path,
                      double trim)
@@ -673,7 +766,7 @@ static int cmd_check(const char *patches_dir, const char *ref_path,
         }
         refs_ptr = &refs;
     }
-    if (collect_patches(patches_dir, refs_ptr, trim, set, &warnings,
+    if (collect_patches(patches_dir, refs_ptr, trim, 1, set, &warnings,
                         err, sizeof(err)) != 0) {
         fprintf(stderr, "error: %s\n", err);
         if (refs_ptr) {
@@ -818,6 +911,13 @@ int main(int argc, char **argv)
         }
     }
 
+    if (strcmp(cmd, "stats") == 0) {
+        if (!patches) {
+            fprintf(stderr, "error: --patches is required\n");
+            return 1;
+        }
+        return cmd_stats(patches, trim);
+    }
     if (strcmp(cmd, "build") == 0) {
         if (!patches || !out) {
             fprintf(stderr, "error: --patches and --out are required\n");

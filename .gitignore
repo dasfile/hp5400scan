@@ -42,6 +42,7 @@
 /ncs.csv
 /pantone.csv
 *.local.csv
+/docs/usernote_color_profile.txt
 
 # Python
 *.pyc

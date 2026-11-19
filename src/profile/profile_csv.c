@@ -4,6 +4,7 @@
 #include "profile.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +40,122 @@ void code_normalize(const char *in, char *out, size_t outsz)
         }
     }
     out[o] = '\0';
+}
+
+int hlc_parse_stem(const char *stem, char *code, size_t code_sz,
+                   double *L, double *a, double *b)
+{
+    double h = 0.0;
+    double c = 0.0;
+    double l = 0.0;
+
+    if (!stem || !*stem) {
+        return -1;
+    }
+
+    if (_strnicmp(stem, "RAL", 3) == 0) {
+        const char *p = stem + 3;
+        double vals[3];
+        int n = 0;
+
+        while (n < 3) {
+            while (*p && !isdigit((unsigned char)*p)) {
+                ++p;
+            }
+            if (!*p) {
+                break;
+            }
+            vals[n++] = strtod(p, (char **)&p);
+        }
+        if (n != 3 || vals[0] < 0.0 || vals[0] > 360.0 ||
+            vals[1] < 0.0 || vals[1] > 100.0 ||
+            vals[2] < 0.0 || vals[2] > 150.0) {
+            return -1;
+        }
+        h = vals[0];
+        l = vals[1];
+        c = vals[2];
+        snprintf(code, code_sz, "RAL %03.0f %02.0f %02.0f", h, l, c);
+    } else {
+        char tmp[PROFILE_CODE_MAX];
+        int have_l = 0;
+        int have_c = 0;
+        int have_h = 0;
+
+        snprintf(tmp, sizeof(tmp), "%s", stem);
+        for (size_t i = 0; stem[i] && i < sizeof(tmp) - 1; ++i) {
+            char tag = (char)toupper((unsigned char)stem[i]);
+            size_t j;
+            char *end = NULL;
+            double v;
+
+            if (tag != 'L' && tag != 'C' && tag != 'H') {
+                continue;
+            }
+            if (i > 0 && isalpha((unsigned char)stem[i - 1])) {
+                continue;
+            }
+            j = i + 1;
+            while (stem[j] == ' ' || stem[j] == '\t' || stem[j] == '_' ||
+                   stem[j] == '-' || stem[j] == '=' || stem[j] == ':') {
+                ++j;
+            }
+            if (!isdigit((unsigned char)stem[j])) {
+                continue;
+            }
+            v = strtod(stem + j, &end);
+            if (!end || end == stem + j) {
+                continue;
+            }
+            if (tag == 'L') {
+                l = v;
+                have_l = 1;
+            } else if (tag == 'C') {
+                c = v;
+                have_c = 1;
+            } else {
+                h = v;
+                have_h = 1;
+            }
+            while (j < (size_t)(end - stem)) {
+                tmp[j] = ' ';
+                ++j;
+            }
+            tmp[i] = ' ';
+        }
+
+        if (!have_l || !have_c || !have_h ||
+            h < 0.0 || h > 360.0 || l < 0.0 || l > 100.0 ||
+            c < 0.0 || c > 150.0) {
+            return -1;
+        }
+
+        {
+            size_t o = 0;
+            int space = 0;
+            for (size_t i = 0; tmp[i] && o + 1 < code_sz; ++i) {
+                char ch = tmp[i];
+                if (ch == '_' || ch == '-' || isspace((unsigned char)ch)) {
+                    space = 1;
+                    continue;
+                }
+                if (space && o > 0) {
+                    code[o++] = ' ';
+                }
+                space = 0;
+                code[o++] = ch;
+            }
+            code[o] = '\0';
+            if (!code[0]) {
+                snprintf(code, code_sz, "PATCH");
+            }
+        }
+    }
+
+    *L = l;
+    *a = c * cos(h * 3.14159265358979323846 / 180.0);
+    *b = c * sin(h * 3.14159265358979323846 / 180.0);
+    return 0;
 }
 
 static int parse_double(const char *s, double *out)

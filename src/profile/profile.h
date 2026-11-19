@@ -91,6 +91,15 @@ typedef struct {
 int ref_load_csv(const char *path, ref_table_t *table, char *err, size_t errsz);
 void ref_free(ref_table_t *table);
 void code_normalize(const char *in, char *out, size_t outsz);
+
+/*
+ * Parse an HLC colour code from a file stem.
+ * RAL Design:  RAL_250_60_40  -> H=250, L=60, C=40.
+ * Caparol:     Ginster_140_L84_C52_H85 (labels may appear in any order).
+ * Returns 0 and fills Lab (D65) on success, -1 if no HLC code is found.
+ */
+int hlc_parse_stem(const char *stem, char *code, size_t code_sz,
+                   double *L, double *a, double *b);
 ref_row_t *ref_find_row(ref_table_t *table, const char *code);
 
 /* --- profile_image.c --- */

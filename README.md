@@ -99,11 +99,15 @@ CLI:
 Профилирование плашек:
 
 ```powershell
-hp5400profile build --patches patches --ref ral.csv --out ral-2026-11-17.icc
-hp5400profile check --patches validate --ref ral.csv --profile ral-2026-11-17.icc
+hp5400profile stats --patches patches
+hp5400profile build --patches patches --out ral-2026-11-17.icc
+hp5400profile check --patches validate --profile ral-2026-11-17.icc
 hp5400profile template --codes RAL1003,RAL3020 --out ral.csv
 hp5400profile selftest
 ```
+
+Для RAL Design/Caparol имена файлов несут HLC (`RAL_250_60_40.png`,
+`Ginster_140_L84_C52_H85.png`), CSV не нужен; для RAL Classic — CSV.
 `--no-color` отключает tone curves и цветовую матрицу (`--raw` — deprecated alias).
 `--gamma`/`--invert`/`--swap-rb` — диагностика.
 `--sharpen N` — опциональный unsharp mask, по умолчанию выключен.

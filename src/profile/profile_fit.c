@@ -604,5 +604,25 @@ int profile_selftest(char *err, size_t errsz)
                  check_mean, check_p95);
         return -1;
     }
+
+    {
+        char code[64];
+        double l, a, b;
+
+        if (hlc_parse_stem("RAL_250_60_40", code, sizeof(code), &l, &a,
+                           &b) != 0 ||
+            fabs(l - 60.0) > 0.01 || fabs(a + 13.68) > 0.05 ||
+            fabs(b + 37.59) > 0.05) {
+            snprintf(err, errsz, "selftest RAL Design HLC failed");
+            return -1;
+        }
+        if (hlc_parse_stem("Ginster_140_L84_C52_H85", code, sizeof(code),
+                           &l, &a, &b) != 0 ||
+            fabs(l - 84.0) > 0.01 || fabs(a - 4.53) > 0.05 ||
+            fabs(b - 51.80) > 0.05) {
+            snprintf(err, errsz, "selftest Caparol HLC failed");
+            return -1;
+        }
+    }
     return 0;
 }

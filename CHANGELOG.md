@@ -54,6 +54,9 @@ First public release.
   (CSV `code;L;a;b` or `code;R;G;B`, or RGB in filenames), ROI 60% per axis with
   sigma-clipping, ΔE00 report, `check` against held-out patches, `template`
   and a scanner-free `selftest`.
+- `hp5400profile`: HLC codes from filenames — RAL Design (`RAL_250_60_40`) and
+  Caparol (`..._L84_C52_H85`) are converted to Lab without a CSV; new `stats`
+  command prints RGB/σ/MAD/clipping for a quick channel check.
 - Shared `scan_api` layer for CLI and future GUI direct use.
 - GUI: No color correction, sharpen amount, format selector, Reset.
 - GUI preview: page aspect, vertical orientation fix, area selection.
