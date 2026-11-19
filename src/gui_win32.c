@@ -1363,6 +1363,7 @@ static void select_color_mode(int mode, const char *path)
     }
 
     if (mode != 2) {
+        index = (mode == 1) ? 1 : 0;
         g_icc_path[0] = '\0';
     }
     g_color_mode = mode;
