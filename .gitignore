@@ -39,6 +39,7 @@
 # Local colour references and patch scans
 /patches/
 /patches*/
+/probe/
 /probe_for_color_inspect/
 /validate/
 /ral.csv

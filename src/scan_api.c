@@ -54,6 +54,20 @@ static void apply_transform(const scan_options_t *opts)
     }
 }
 
+static void tag_output(const scan_options_t *opts)
+{
+    int has_icc = opts->icc && opts->icc[0];
+
+    if (opts->no_srgb_tag) {
+        return;
+    }
+    /* Raw device RGB is not sRGB: only tag when curves or ICC produced sRGB. */
+    if (opts->no_color && !has_icc) {
+        return;
+    }
+    (void)color_tag_srgb(opts->output);
+}
+
 int scan_api_preview(const scan_options_t *opts)
 {
     THWParams scanner;
@@ -111,9 +125,7 @@ int scan_api_preview(const scan_options_t *opts)
         return 1;
     }
 
-    if (!opts->no_srgb_tag) {
-        (void)color_tag_srgb(opts->output);
-    }
+    tag_output(opts);
     color_end();
     LOG_INFO("preview written to %s", opts->output);
     return 0;
@@ -197,9 +209,7 @@ int scan_api_scan(const scan_options_t *opts)
         }
     }
 
-    if (!opts->no_srgb_tag) {
-        (void)color_tag_srgb(opts->output);
-    }
+    tag_output(opts);
     color_end();
     LOG_INFO("scan written to %s", opts->output);
     return 0;
