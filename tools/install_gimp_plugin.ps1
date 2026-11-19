@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Install the GIMP 2.10 Python-Fu plug-in into the current user's profile.
 param(
-    [string]$ExePath = ''
+    [string]$ExePath = '',
+    [string]$IccPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +32,16 @@ if ($ExePath -and (Test-Path -LiteralPath $ExePath)) {
     Write-Host "HP5400SCAN_EXE = $ExePath (user environment)"
 } else {
     Write-Warning 'hp5400scan.exe not found; set HP5400SCAN_EXE manually.'
+}
+
+if ($IccPath) {
+    if (Test-Path -LiteralPath $IccPath) {
+        $IccPath = (Resolve-Path -LiteralPath $IccPath).Path
+        [Environment]::SetEnvironmentVariable('HP5400SCAN_ICC', $IccPath, 'User')
+        Write-Host "HP5400SCAN_ICC = $IccPath (user environment)"
+    } else {
+        Write-Warning "ICC profile not found: $IccPath"
+    }
 }
 
 New-Item -ItemType Directory -Force $DestDir | Out-Null

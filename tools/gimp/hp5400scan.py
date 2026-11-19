@@ -28,7 +28,23 @@ def _exe_path():
     return shutil.which("hp5400scan.exe") or _candidate_paths()[0]
 
 
-def hp5400_scan(dpi, mode_index, area):
+def _icc_path(explicit):
+    if explicit:
+        path = os.path.expanduser(explicit.strip().strip('"'))
+        if os.path.isfile(path):
+            return path
+        gimp.message(
+            "ICC profile not found:\n" + path +
+            "\n\nLeave the field empty for built-in curves."
+        )
+        return None
+    env = os.environ.get("HP5400SCAN_ICC")
+    if env and os.path.isfile(env):
+        return env
+    return ""
+
+
+def hp5400_scan(dpi, mode_index, area, icc):
     exe = _exe_path()
     if not os.path.isfile(exe):
         gimp.message(
@@ -37,6 +53,10 @@ def hp5400_scan(dpi, mode_index, area):
             "or run tools\\install_gimp_plugin.ps1 again.\n\n"
             "Searched:\n" + "\n".join(_candidate_paths())
         )
+        return
+
+    icc = _icc_path(icc)
+    if icc is None:
         return
 
     mode = MODES[mode_index]
@@ -56,6 +76,8 @@ def hp5400_scan(dpi, mode_index, area):
         "--output", out_path,
         "--verbose",
     ]
+    if icc:
+        cmd += ["--icc", icc]
 
     try:
         # 0x08000000 = CREATE_NO_WINDOW
@@ -94,6 +116,7 @@ register(
         (PF_INT, "dpi", "DPI", 300),
         (PF_OPTION, "mode", "Mode", 0, MODES),
         (PF_STRING, "area", "Area x,y,w,h (mm)", "0,0,216,297"),
+        (PF_STRING, "icc", "ICC profile (optional)", ""),
     ],
     [],
     hp5400_scan,

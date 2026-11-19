@@ -26,6 +26,9 @@ First public release.
   - Smoke, Preview, Scan, Cancel;
   - live log, timestamped output, Open in GIMP, Open folder.
 - GIMP 2.10 Python-Fu plug-in (`Filters → HP5400 → Scan...`).
+- GIMP plug-in: optional input ICC profile — dialog field
+  `ICC profile (optional)` or `HP5400SCAN_ICC`; `install_gimp_plugin.ps1 -IccPath`
+  sets the user variable. Empty field keeps built-in curves.
 - GUI: startup `--doctor` check; on failure it shows a dialog and can open
   `docs\install.md`.
 - GUI: parametric selection frame — `Apply`/Enter for exact `x,y,w,h`,
