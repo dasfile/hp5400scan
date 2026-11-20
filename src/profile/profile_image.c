@@ -138,15 +138,32 @@ int patch_stats(const image_t *img, double trim, patch_stats_t *st,
         st->mad[c] = mad;
 
         limit = 3.0 * 1.4826 * (double)mad;
-        for (int y = y0; y < y1; ++y) {
-            const unsigned char *row = img->rgb +
-                ((size_t)y * img->w + x0) * 3u;
-            for (int x = x0; x < x1; ++x) {
-                int v = row[(size_t)x * 3u + c];
-                if (fabs((double)(v - median)) <= limit) {
-                    robust_sum += v;
-                    ++robust_n;
+        {
+            double top_sum = 0.0, bot_sum = 0.0;
+            long long top_n = 0, bot_n = 0;
+            int ymid = (y0 + y1) / 2;
+
+            for (int y = y0; y < y1; ++y) {
+                const unsigned char *row = img->rgb +
+                    ((size_t)y * img->w + x0) * 3u;
+                for (int x = x0; x < x1; ++x) {
+                    int v = row[(size_t)x * 3u + c];
+                    if (fabs((double)(v - median)) <= limit) {
+                        robust_sum += v;
+                        ++robust_n;
+                        if (y < ymid) {
+                            top_sum += v;
+                            ++top_n;
+                        } else {
+                            bot_sum += v;
+                            ++bot_n;
+                        }
+                    }
                 }
+            }
+            if (top_n > 0 && bot_n > 0) {
+                st->grad[c] = top_sum / (double)top_n -
+                              bot_sum / (double)bot_n;
             }
         }
         if (robust_n > 0) {

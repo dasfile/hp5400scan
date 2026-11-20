@@ -209,6 +209,34 @@ static double de00(const double lab1[3], const double lab2[3])
     return (double)cmsCIE2000DeltaE(&a, &b, 1.0, 1.0, 1.0);
 }
 
+void profile_rough_lab(const double rgb[3], double lab[3])
+{
+    double xyz[3];
+
+    srgb_to_xyz_d65(rgb, xyz);
+    adapt_bradford(kD65, kD50, xyz);
+    xyz_to_lab(kD50, xyz, lab);
+}
+
+double profile_name_de(const double rgb[3], const double lab_ref_d65[3])
+{
+    double xyz[3];
+    double lab_meas[3];
+    double lab_ref_d50[3];
+    double ref[3];
+
+    profile_rough_lab(rgb, lab_meas);
+
+    ref[0] = lab_ref_d65[0];
+    ref[1] = lab_ref_d65[1];
+    ref[2] = lab_ref_d65[2];
+    lab_to_xyz(kD65, ref, xyz);
+    adapt_bradford(kD65, kD50, xyz);
+    xyz_to_lab(kD50, xyz, lab_ref_d50);
+
+    return de00(lab_ref_d50, lab_meas);
+}
+
 
 static int fit_matrix(const patch_t *patches, int count, int illuminant,
                       const double gamma[3], double ref_lab[][3],

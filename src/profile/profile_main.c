@@ -27,7 +27,7 @@ static void usage(void)
     printf("                      [--trim 0.20] [--gamma G] [--report FILE.md]\n");
     printf("  hp5400profile check --patches DIR [--ref FILE.csv] --profile FILE.icc\n");
     printf("                      [--trim 0.20] [--report FILE.md]\n");
-    printf("  hp5400profile stats --patches DIR [--trim 0.20]\n");
+    printf("  hp5400profile stats --patches DIR [--trim 0.20] [--lint]\n");
     printf("  hp5400profile template --codes RAL1003,RAL3020 --out FILE.csv\n");
     printf("  hp5400profile selftest\n");
     printf("\n");
@@ -717,7 +717,168 @@ static int cmd_build(const char *patches_dir, const char *ref_path,
     return 0;
 }
 
-static int cmd_stats(const char *patches_dir, double trim)
+static int cmp_double(const void *a, const void *b)
+{
+    double x = *(const double *)a;
+    double y = *(const double *)b;
+    return (x < y) ? -1 : (x > y) ? 1 : 0;
+}
+
+static double median_double(const double *v, int n)
+{
+    double tmp[PROFILE_MAX_PATCHES];
+
+    if (n <= 0) {
+        return 0.0;
+    }
+    memcpy(tmp, v, sizeof(double) * (size_t)n);
+    qsort(tmp, (size_t)n, sizeof(double), cmp_double);
+    if (n & 1) {
+        return tmp[n / 2];
+    }
+    return 0.5 * (tmp[n / 2 - 1] + tmp[n / 2]);
+}
+
+static void lab_to_lch(const double lab[3], double lch[3])
+{
+    lch[0] = lab[0];
+    lch[1] = sqrt(lab[1] * lab[1] + lab[2] * lab[2]);
+    lch[2] = atan2(lab[2], lab[1]) * 180.0 / 3.14159265358979323846;
+    if (lch[2] < 0.0) {
+        lch[2] += 360.0;
+    }
+}
+
+static double hue_diff(double h1, double h2)
+{
+    double d = fabs(h1 - h2);
+
+    if (d > 180.0) {
+        d = 360.0 - d;
+    }
+    return d;
+}
+
+/* Compare the measured patches with the HLC written in their file names.
+ * The device RGB is not sRGB, so the absolute error is large; we only look at
+ * deviations from the robust median and at per-family ordering, which reveal
+ * typos in the names. */
+static void lint_patches(const patch_set_t *set, int *warnings)
+{
+    double de[PROFILE_MAX_PATCHES];
+    double dev[PROFILE_MAX_PATCHES];
+    double lch_decl[PROFILE_MAX_PATCHES][3];
+    double lch_meas[PROFILE_MAX_PATCHES][3];
+    double luma[PROFILE_MAX_PATCHES];
+    int idx[PROFILE_MAX_PATCHES];
+    char flag[PROFILE_MAX_PATCHES][96];
+    int n = 0;
+    double med;
+    double mad;
+    double scale;
+
+    for (int i = 0; i < set->count; ++i) {
+        const patch_t *p = &set->items[i];
+        double lab[3];
+
+        if (!p->has_ref) {
+            continue;
+        }
+        lab[0] = p->L;
+        lab[1] = p->a;
+        lab[2] = p->b;
+        idx[n] = i;
+        de[n] = profile_name_de(p->mean, lab);
+        lab_to_lch(lab, lch_decl[n]);
+        profile_rough_lab(p->mean, lab);
+        lab_to_lch(lab, lch_meas[n]);
+        luma[n] = 0.299 * p->mean[0] + 0.587 * p->mean[1] +
+                  0.114 * p->mean[2];
+        flag[n][0] = '\0';
+        ++n;
+    }
+
+    if (n < 4) {
+        printf("\nlint: need at least 4 patches with HLC names (have %d)\n",
+               n);
+        return;
+    }
+
+    med = median_double(de, n);
+    for (int i = 0; i < n; ++i) {
+        dev[i] = fabs(de[i] - med);
+    }
+    mad = 1.4826 * median_double(dev, n);
+    scale = (mad > 1e-6) ? mad : 1.0;
+
+    for (int i = 0; i < n; ++i) {
+        double z = (de[i] - med) / scale;
+
+        if (z > 3.0) {
+            snprintf(flag[i], sizeof(flag[i]), "outlier dE (z=%.1f)", z);
+        }
+    }
+
+    /* Same hue family: L must follow the measured brightness, and patches that
+     * declare nearly the same L/C/H must not be very different on the scanner. */
+    for (int i = 0; i < n; ++i) {
+        for (int j = i + 1; j < n; ++j) {
+            double dL = lch_decl[j][0] - lch_decl[i][0];
+            double dC = lch_decl[j][1] - lch_decl[i][1];
+            double dH = hue_diff(lch_decl[i][2], lch_decl[j][2]);
+            double dY = (luma[j] - luma[i]) /
+                        (0.5 * (luma[i] + luma[j]) + 1e-9);
+
+            if (dH <= 6.0 && fabs(dC) <= 6.0 && fabs(dL) >= 3.0) {
+                if ((dL > 0.0) != (dY > 0.0) && fabs(dY) > 0.05) {
+                    if (!flag[i][0]) {
+                        snprintf(flag[i], sizeof(flag[i]),
+                                 "L order inverted vs %s",
+                                 set->items[idx[j]].code);
+                    }
+                    if (!flag[j][0]) {
+                        snprintf(flag[j], sizeof(flag[j]),
+                                 "L order inverted vs %s",
+                                 set->items[idx[i]].code);
+                    }
+                }
+            }
+
+            if (fabs(dL) <= 2.0 && fabs(dC) <= 2.0 && dH <= 4.0 &&
+                fabs(dY) > 0.08) {
+                if (!flag[i][0]) {
+                    snprintf(flag[i], sizeof(flag[i]),
+                             "same LCH as %s but %.0f%% brighter",
+                             set->items[idx[j]].code, 100.0 * fabs(dY));
+                }
+                if (!flag[j][0]) {
+                    snprintf(flag[j], sizeof(flag[j]),
+                             "same LCH as %s but %.0f%% darker",
+                             set->items[idx[i]].code, 100.0 * fabs(dY));
+                }
+            }
+        }
+    }
+
+    printf("\nlint: %d patches with HLC names, median dE00=%.2f "
+           "(spread MAD=%.2f)\n", n, med, mad);
+    printf("%-26s %-16s %-16s %6s %6s  %s\n", "patch", "declared L C H",
+           "measured L C H", "dE00", "z", "flag");
+    for (int i = 0; i < n; ++i) {
+        printf("%-26s %5.1f %4.0f %4.0f  %5.1f %4.0f %4.0f  %6.2f %6.1f  %s\n",
+               set->items[idx[i]].code,
+               lch_decl[i][0], lch_decl[i][1], lch_decl[i][2],
+               lch_meas[i][0], lch_meas[i][1], lch_meas[i][2],
+               de[i], (de[i] - med) / scale, flag[i]);
+        if (flag[i][0]) {
+            ++(*warnings);
+        }
+    }
+    printf("note: \"measured\" is a rough sRGB assumption for this scanner; "
+           "compare it with the declared column, not with absolute values\n");
+}
+
+static int cmd_stats(const char *patches_dir, double trim, int lint)
 {
     patch_set_t *set = (patch_set_t *)calloc(1, sizeof(*set));
     int warnings = 0;
@@ -739,22 +900,34 @@ static int cmd_stats(const char *patches_dir, double trim)
         return 1;
     }
 
-    printf("%-18s %7s %7s %7s  %5s %5s %5s  %5s %5s %5s  %4s  %4s\n",
+    printf("%-18s %7s %7s %7s  %5s %5s %5s  %5s %5s %5s  %4s %5s %4s\n",
            "patch", "R", "G", "B", "sR", "sG", "sB", "mR", "mG", "mB",
-           "clip", "ROI");
+           "clip", "grad", "ROI");
     for (int i = 0; i < set->count; ++i) {
         const patch_t *p = &set->items[i];
         double clip = p->stats.clip0[0];
+        double grad = fabs(p->stats.grad[0]);
         if (p->stats.clip0[1] > clip) clip = p->stats.clip0[1];
         if (p->stats.clip0[2] > clip) clip = p->stats.clip0[2];
         if (p->stats.clip255[0] > clip) clip = p->stats.clip255[0];
         if (p->stats.clip255[1] > clip) clip = p->stats.clip255[1];
         if (p->stats.clip255[2] > clip) clip = p->stats.clip255[2];
-        printf("%-18s %7.1f %7.1f %7.1f  %5.1f %5.1f %5.1f  %5.1f %5.1f %5.1f  %4.1f  %4dx%-4d\n",
+        if (fabs(p->stats.grad[1]) > grad) grad = fabs(p->stats.grad[1]);
+        if (fabs(p->stats.grad[2]) > grad) grad = fabs(p->stats.grad[2]);
+        if (grad > 3.0) {
+            printf("warning: %s: top-bottom gradient %.1f codes; scan all "
+                   "patches at the same position\n", p->code, grad);
+            ++warnings;
+        }
+        printf("%-18s %7.1f %7.1f %7.1f  %5.1f %5.1f %5.1f  %5.1f %5.1f "
+               "%5.1f  %4.1f %5.1f %4dx%-4d\n",
                p->code, p->mean[0], p->mean[1], p->mean[2],
                p->stats.std[0], p->stats.std[1], p->stats.std[2],
                p->stats.mad[0], p->stats.mad[1], p->stats.mad[2],
-               clip, p->stats.roi_w, p->stats.roi_h);
+               clip, grad, p->stats.roi_w, p->stats.roi_h);
+    }
+    if (lint) {
+        lint_patches(set, &warnings);
     }
     printf("files:\n");
     for (int i = 0; i < set->count; ++i) {
@@ -895,6 +1068,7 @@ int main(int argc, char **argv)
     const char *codes = NULL;
     double trim = 0.20;
     double gamma = 0.0;
+    int lint = 0;
 
     if (argc < 2) {
         usage();
@@ -936,6 +1110,8 @@ int main(int argc, char **argv)
             codes = argv[++i];
         } else if (strcmp(argv[i], "--trim") == 0 && i + 1 < argc) {
             trim = atof(argv[++i]);
+        } else if (strcmp(argv[i], "--lint") == 0) {
+            lint = 1;
         } else if (strcmp(argv[i], "--gamma") == 0 && i + 1 < argc) {
             gamma = atof(argv[++i]);
         } else {
@@ -950,7 +1126,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "error: --patches is required\n");
             return 1;
         }
-        return cmd_stats(patches, trim);
+        return cmd_stats(patches, trim, lint);
     }
     if (strcmp(cmd, "build") == 0) {
         if (!patches || !out) {

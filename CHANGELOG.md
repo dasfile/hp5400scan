@@ -81,6 +81,10 @@ First public release.
   Caparol (`..._L84_C52_H85`) are converted to Lab without a CSV; new `stats`
   command prints RGB/σ/MAD/clipping and the source files per patch, and warns
   when one HLC code comes from non-repeat filenames.
+- `hp5400profile stats`: new `grad` column (top-bottom illumination gradient,
+  warned above 3 codes) and `--lint` for checking file names against the
+  measurements: ΔE outliers, inverted `L` order inside a hue family and
+  near-duplicate HLC declarations (catches typos like `L55` vs `L75`).
 - Shared `scan_api` layer for CLI and future GUI direct use.
 - GUI: No color correction, sharpen amount, format selector, Reset.
 - GUI preview: page aspect, vertical orientation fix, area selection.

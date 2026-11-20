@@ -53,6 +53,7 @@ typedef struct {
     double p99[3];
     double clip0[3];
     double clip255[3];
+    double grad[3];             /* mean(top half) - mean(bottom half) */
     int roi_w;
     int roi_h;
 } patch_stats_t;
@@ -121,5 +122,12 @@ int check_profile(const char *icc_path, patch_t *patches, int count,
                   double *max_de, int *worst_index, double *de_out,
                   char *err, size_t errsz);
 int profile_selftest(char *err, size_t errsz);
+
+/* Rough colour maths for the file-name lint: an approximate Lab obtained by
+ * pretending the device RGB is sRGB. Absolute error is large (the scanner is
+ * not sRGB), but it is systematic, so the lint compares patches against the
+ * robust median instead of trusting the absolute value. */
+double profile_name_de(const double rgb[3], const double lab_ref_d65[3]);
+void profile_rough_lab(const double rgb[3], double lab[3]);
 
 #endif /* HP5400_PROFILE_H */
