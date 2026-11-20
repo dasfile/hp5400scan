@@ -108,9 +108,9 @@ First public release.
   that documents its hardware/lamp dependency and the measured ΔE.
 - Build scripts: `tools/build_libusb.ps1` and `tools/build_lcms2.ps1` now run
   `configure` and `make` in separate bash invocations (MSYS2 autoconf can
-  re-exec the shell and drop the rest of a combined script), and curl download
-  progress no longer trips `$ErrorActionPreference = 'Stop'`. Verified from a
-  fresh clone.
+  re-exec the shell and drop the rest of a combined script), ignore harmless
+  stderr output (curl progress, compiler warnings) and rely on exit codes.
+  Verified from a fresh clone (build → `dist` archive, 34 files).
 - Shared `scan_api` layer for CLI and future GUI direct use.
 - GUI: No color correction, sharpen amount, format selector, Reset.
 - GUI preview: page aspect, vertical orientation fix, area selection.

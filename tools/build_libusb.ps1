@@ -55,13 +55,20 @@ make install
 
 # Configure and make run in separate bash invocations: MSYS2 autoconf may
 # re-exec the shell, which would silently drop the remaining lines of a
-# combined script ("make install" then never runs).
+# combined script ("make install" then never runs). Compiler warnings on
+# stderr must not abort the script, hence Continue + explicit exit-code check.
+$ErrorActionPreference = 'Continue'
 foreach ($script in @($Configure, $Build)) {
     $text = $script.Replace('__ROOT__', $RootPosix).Replace('__GCC__', $GccDirPosix)
     $text = $text -replace "`r`n", "`n"
-    & $Bash -lc $text
-    if ($LASTEXITCODE -ne 0) { throw "libusb build failed with exit code $LASTEXITCODE" }
+    & $Bash -lc $text 2>&1 | Write-Host
+    $rc = $LASTEXITCODE
+    if ($rc -ne 0) {
+        $ErrorActionPreference = 'Stop'
+        throw "libusb build failed with exit code $rc"
+    }
 }
+$ErrorActionPreference = 'Stop'
 
 $Lib = Join-Path $Prefix 'lib\libusb-1.0.a'
 $Header = Join-Path $Prefix 'include\libusb-1.0\libusb.h'
