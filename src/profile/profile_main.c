@@ -23,17 +23,32 @@ typedef struct {
 static void usage(void)
 {
     printf("Usage:\n");
-    printf("  hp5400profile build --patches DIR [--ref FILE.csv] --out FILE.icc\n");
-    printf("                      [--trim 0.20] [--gamma G] [--report FILE.md]\n");
-    printf("  hp5400profile check --patches DIR [--ref FILE.csv] --profile FILE.icc\n");
-    printf("                      [--trim 0.20] [--report FILE.md]\n");
-    printf("  hp5400profile stats --patches DIR [--trim 0.20] [--lint]\n");
+    printf("  hp5400profile build   [INPUT...] [--ref FILE.csv] [--out FILE.icc]\n");
+    printf("                        [--report FILE.md] [--holdout CODE,...]\n");
+    printf("                        [--trim 0.20] [--gamma G]\n");
+    printf("  hp5400profile check   [INPUT...] [--profile FILE.icc]\n");
+    printf("                        [--ref FILE.csv] [--holdout CODE,...]\n");
+    printf("                        [--report FILE.md] [--trim 0.20]\n");
+    printf("  hp5400profile stats   [INPUT...] [--lint]\n");
+    printf("                        [--trim 0.20]\n");
     printf("  hp5400profile template --codes RAL1003,RAL3020 --out FILE.csv\n");
-    printf("  hp5400profile selftest\n");
+    printf("  hp5400profile selftest | --version | --help\n");
+    printf("\n");
+    printf("INPUT: a directory ('.'), a mask ('*.png') or image files.\n");
+    printf("  Wildcards are expanded by the tool, so '*.png' works in cmd.exe too.\n");
+    printf("  '--patches DIR' is accepted as well.\n");
+    printf("  Without a command the first INPUT implies 'build':\n");
+    printf("      hp5400profile *.png --out profile.icc\n");
+    printf("\n");
+    printf("Defaults: --out   -> profile-YYYY-MM-DD.icc next to the images\n");
+    printf("          --report-> none (summary goes to the console)\n");
+    printf("          --profile-> the only .icc in the input directory\n");
     printf("\n");
     printf("CSV: code;L;a;b  or  code;R;G;B, delimiter ';' or ',',\n");
     printf("     optional # illuminant=D65|D50, # observer=2|10, # source=...\n");
-    printf("Files: patches\\RAL_1003.png (repeats RAL_1003_1.png, _2.png).\n");
+    printf("Files: RAL_250_60_40.png (RAL Design) or Ginster_140_L84_C52_H85.png\n");
+    printf("       (Caparol); repeats are RAL_250_60_40_1.png, _2.png.\n");
+    printf("Images: .png and .ppm.\n");
 }
 
 static void path_join(char *out, size_t outsz, const char *dir,

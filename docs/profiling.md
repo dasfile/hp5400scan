@@ -33,6 +33,7 @@ D:\Tools\hp5400scan\hp5400profile.exe check . --profile caparol-2026-11-20.icc
   файлы (`a.png b.png`). Старый `--patches DIR` тоже работает;
 - **`build` можно не писать**, если первый аргумент — `.`, маска или путь:
   `hp5400profile.exe *.png --out profile.icc` печатает `(assuming "build")`;
+- полный список флагов и коды возврата — [hp5400profile.md](hp5400profile.md);
 - маски раскрывает сама утилита, поэтому `*.png` одинаково работает в
   `cmd.exe` и PowerShell;
 - поддерживаются `*.png` и `*.ppm`; `.icc`, `*.md` и прочее игнорируются;

@@ -93,9 +93,14 @@ First public release.
   `check` picks the only `.icc` in the folder automatically.
 - `--holdout CODE[,CODE...]` keeps patches out of the fit (build) and checks
   only them (check), so no `validate\` folder with duplicated scans is needed.
-- `hp5400profile` treats the first argument as an input when it is `.`, a mask or
-  an existing path, so `hp5400profile *.png --out profile.icc` builds without
-  the explicit `build` word (it prints `(assuming "build")`).
+- The first argument is treated as an input when it is `.`, a mask or an
+  existing path, so `hp5400profile *.png --out profile.icc` builds without the
+  explicit `build` word (it prints `(assuming "build")`).
+- Docs: `docs/hp5400profile.md` — CLI reference for the profiler (inputs,
+  positional paths and masks, defaults, `--holdout`, `--lint`, return codes);
+  the tool's `--help` output and the README quick start were updated to match.
+- `profiles/` ships `caparol1.icc` as an example input profile with a README
+  that documents its hardware/lamp dependency and the measured ΔE.
 - Shared `scan_api` layer for CLI and future GUI direct use.
 - GUI: No color correction, sharpen amount, format selector, Reset.
 - GUI preview: page aspect, vertical orientation fix, area selection.

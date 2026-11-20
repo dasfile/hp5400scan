@@ -27,6 +27,8 @@
 !docs/images/*.png
 !docs/images/*.jpg
 !docs/images/*.jpeg
+# Example scanner profiles shipped in the repo
+!profiles/*.icc
 
 # Object/library files
 *.o

@@ -39,3 +39,4 @@ LICENSES\GPL-2.0-or-later.txt
 LICENSES\lcms2-MIT.txt
 tools\gimp\hp5400scan.py
 tools\install_gimp_plugin.ps1
+docs\hp5400profile.md

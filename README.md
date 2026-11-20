@@ -96,15 +96,22 @@ CLI:
 Цвет: [docs/color.md](docs/color.md) — три режима (Built-in curves / raw / ICC),
 профилирование, ограничения.
 
-Профилирование плашек (пошагово — [docs/profiling.md](docs/profiling.md)):
+Профилирование плашек (пошагово — [docs/profiling.md](docs/profiling.md),
+справочник по флагам — [docs/hp5400profile.md](docs/hp5400profile.md)).
+Всё в одной папке с плашками, вход — `.`, маска или файлы:
 
 ```powershell
-hp5400profile stats --patches patches
-hp5400profile build --patches patches --out ral-2026-11-17.icc
-hp5400profile check --patches validate --profile ral-2026-11-17.icc
-hp5400profile template --codes RAL1003,RAL3020 --out ral.csv
-hp5400profile selftest
+cd D:\Scans\caparol
+..\..\build\hp5400profile.exe stats . --lint
+..\..\build\hp5400profile.exe build . --out caparol.icc --report report.md
+..\..\build\hp5400profile.exe check . --holdout Lachs_100,Viola_110
+..\..\build\hp5400profile.exe selftest
 ```
+
+`build` можно не писать: `hp5400profile.exe *.png --out profile.icc` —
+эквивалентно `build *.png …` (утилита напишет `(assuming "build")`).
+`--out` по умолчанию — `profile-ГГГГ-ММ-ДД.icc` рядом с плашками;
+`--holdout` заменяет отдельную папку `validate`.
 
 Для RAL Design/Caparol имена файлов несут HLC (`RAL_250_60_40.png`,
 `Ginster_140_L84_C52_H85.png`), CSV не нужен; для RAL Classic — CSV.
