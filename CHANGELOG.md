@@ -93,6 +93,9 @@ First public release.
   `check` picks the only `.icc` in the folder automatically.
 - `--holdout CODE[,CODE...]` keeps patches out of the fit (build) and checks
   only them (check), so no `validate\` folder with duplicated scans is needed.
+- `hp5400profile` treats the first argument as an input when it is `.`, a mask or
+  an existing path, so `hp5400profile *.png --out profile.icc` builds without
+  the explicit `build` word (it prints `(assuming "build")`).
 - Shared `scan_api` layer for CLI and future GUI direct use.
 - GUI: No color correction, sharpen amount, format selector, Reset.
 - GUI preview: page aspect, vertical orientation fix, area selection.

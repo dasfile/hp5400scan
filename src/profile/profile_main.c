@@ -1378,6 +1378,23 @@ static int cmd_template(const char *codes, const char *out_path)
     return 0;
 }
 
+static int looks_like_input(const char *arg)
+{
+    DWORD attr;
+
+    if (!arg || !arg[0]) {
+        return 0;
+    }
+    if (strcmp(arg, ".") == 0 || strcmp(arg, "..") == 0) {
+        return 1;
+    }
+    if (strchr(arg, '*') || strchr(arg, '?')) {
+        return 1;
+    }
+    attr = GetFileAttributesA(arg);
+    return attr != INVALID_FILE_ATTRIBUTES;
+}
+
 int main(int argc, char **argv)
 {
     const char *cmd;
@@ -1420,6 +1437,20 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    /* Convenience: `hp5400profile *.png --out x.icc` (no sub-command) means
+     * "build". Only when the first argument clearly looks like an input. */
+    if (strcmp(cmd, "build") != 0 && strcmp(cmd, "check") != 0 &&
+        strcmp(cmd, "stats") != 0 && strcmp(cmd, "template") != 0) {
+        if (!looks_like_input(cmd)) {
+            fprintf(stderr, "unknown command: %s\n", cmd);
+            usage();
+            return 1;
+        }
+        printf("(assuming \"build\")\n");
+        inputs[ninputs++] = cmd;
+        cmd = "build";
+    }
+
     for (int i = 2; i < argc; ++i) {
         if (strcmp(argv[i], "--patches") == 0 && i + 1 < argc) {
             if (ninputs < 64) {
@@ -1458,6 +1489,10 @@ int main(int argc, char **argv)
                 return 1;
             }
         }
+    }
+
+    if (lint && strcmp(cmd, "stats") != 0) {
+        fprintf(stderr, "note: --lint is only used by stats\n");
     }
 
     if (strcmp(cmd, "stats") == 0) {
