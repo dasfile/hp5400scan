@@ -61,7 +61,8 @@ First public release.
   and a scanner-free `selftest`.
 - `hp5400profile`: HLC codes from filenames — RAL Design (`RAL_250_60_40`) and
   Caparol (`..._L84_C52_H85`) are converted to Lab without a CSV; new `stats`
-  command prints RGB/σ/MAD/clipping for a quick channel check.
+  command prints RGB/σ/MAD/clipping and the source files per patch, and warns
+  when one HLC code comes from non-repeat filenames.
 - Shared `scan_api` layer for CLI and future GUI direct use.
 - GUI: No color correction, sharpen amount, format selector, Reset.
 - GUI preview: page aspect, vertical orientation fix, area selection.

@@ -247,6 +247,24 @@ static void strip_repeat_suffix(char *stem)
     }
 }
 
+static int file_has_repeat_suffix(const char *file)
+{
+    char stem[PROFILE_CODE_MAX];
+    char *us;
+
+    stem_of(file, stem, sizeof(stem));
+    us = strrchr(stem, '_');
+    if (!us || !us[1]) {
+        return 0;
+    }
+    for (char *p = us + 1; *p; ++p) {
+        if (!isdigit((unsigned char)*p)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int resolve_file_ref(ref_table_t *refs, const char *file,
                             file_ref_t *out)
 {
@@ -377,6 +395,14 @@ static int collect_patches(const char *dir, ref_table_t *refs, double trim,
         if (p->file_count >= PROFILE_MAX_REPEATS) {
             ++(*warnings);
             continue;
+        }
+        if (p->file_count > 0 && !file_has_repeat_suffix(files[i]) &&
+            !p->name_warned) {
+            printf("warning: %s: multiple files without _N repeat suffix "
+                   "(e.g. %s); check HLC names\n",
+                   p->code, base_name(files[i]));
+            ++(*warnings);
+            p->name_warned = 1;
         }
         memcpy(p->files[p->file_count], files[i], PROFILE_PATH_MAX);
         ++p->file_count;
@@ -729,6 +755,14 @@ static int cmd_stats(const char *patches_dir, double trim)
                p->stats.std[0], p->stats.std[1], p->stats.std[2],
                p->stats.mad[0], p->stats.mad[1], p->stats.mad[2],
                clip, p->stats.roi_w, p->stats.roi_h);
+    }
+    printf("files:\n");
+    for (int i = 0; i < set->count; ++i) {
+        const patch_t *p = &set->items[i];
+        printf("  %s:\n", p->code);
+        for (int f = 0; f < p->file_count; ++f) {
+            printf("    %s\n", base_name(p->files[f]));
+        }
     }
     if (warnings) {
         printf("%d warning(s)\n", warnings);

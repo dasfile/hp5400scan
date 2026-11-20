@@ -73,6 +73,7 @@ typedef struct {
     double temporal_sigma[3];    /* std of mean across repeats */
     double temporal_pixel[3];    /* median per-pixel std across repeats */
     patch_stats_t stats;
+    int name_warned;
 } patch_t;
 
 typedef struct {
