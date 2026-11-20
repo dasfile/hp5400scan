@@ -1,54 +1,75 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # hp5400scan v0.1.0
 
-Сканеры **HP ScanJet 5400C / 5470C / 5490C** на Windows 10/11 x64 без
-родного kernel-драйвера: WinUSB + libusb, протокол из SANE `hp5400`.
+Use **HP ScanJet 5400C / 5470C / 5490C** scanners on Windows 10/11 x64 without
+the original kernel driver: WinUSB + libusb, protocol ported from SANE
+`hp5400`. No kernel-mode driver is installed — just a one-time WinUSB binding.
 
-## Скачать и запустить (5 шагов)
+Initiator and specification: Ivan Rodionov.
+Development assistance: AI model deepseek-v4.1-flash-1017.
 
-1. Скачайте `hp5400scan-v0.1.0-win64.zip` ниже и распакуйте **в папку, куда
-   можно писать** (Downloads/Documents), не в `C:\Program Files`.
-2. Подключите сканер (USB + питание).
-3. Привяжите сканер к WinUSB через [Zadig](https://zadig.akeo.ie/) x64:
+## Download and run (5 steps)
+
+1. Download `hp5400scan-v0.1.0-win64.zip` below and unpack it **into a folder
+   you can write to** (Downloads/Documents), not into `C:\Program Files`.
+2. Connect the scanner (USB + power).
+3. Bind it to WinUSB with [Zadig](https://zadig.akeo.ie/) x64:
    `Options → List All Devices` → `HP Scanjet 5400C Series` (`03F0` `1105`) →
    `WinUSB (v6.1.7600.16385)` → `Install Driver`.
-   После этого сканер пропадёт из WIA/TWAIN — это ожидаемо.
-4. Запустите `diagnose.bat` — должна появиться строка
+   The scanner will then disappear from WIA/TWAIN — that is expected.
+4. Run `diagnose.bat`; it must print
    `doctor: scanner ready (WinUSB + libusb)`.
-5. Запустите `hp5400gui.exe` (или `scan_document.bat`).
+5. Start `hp5400gui.exe` (or `scan_document.bat`).
 
-Подробно: `START-HERE.txt` и `docs/install.md` внутри архива.
+Details: `START-HERE.txt` and `docs/install.md` inside the archive.
 
-> Файлы `.exe` не подписаны: при первом запуске SmartScreen может показать
-> «Windows protected your PC» → `More info` → `Run anyway`.
+> The `.exe` files are not code-signed: on first launch SmartScreen may show
+> “Windows protected your PC” → `More info` → `Run anyway`.
 
-## Что внутри
+## What is inside
 
 - `hp5400scan.exe` — CLI: `--smoke`, `--preview`, `--scan`, `--doctor`,
-  `--version` (полный список — `--help`);
-- `hp5400gui.exe` — WinAPI GUI с профилями, preview и областью выделения;
-- `hp5400profile.exe` — ICC-профиль по плашкам (CSV или HLC в имени:
-  `RAL_250_60_40`, `..._L84_C52_H85`), ROI 60%, ΔE00-отчёт, `stats` и
-  `selftest`;
-- режимы цвета: `Built-in curves`, `No correction (raw)` или свой `.icc`
-  (конвертация в sRGB, тег в PNG/JPEG);
-- `hp5400scan.exe --export-icc` — выгрузить встроенные curves в ICC;
-- `diagnose.bat` — проверка драйвера/USB без движения каретки;
+  `--version` (full list with `--help`);
+- `hp5400gui.exe` — WinAPI GUI with profiles, 75 dpi preview and a draggable
+  selection frame;
+- `hp5400profile.exe` — builds an input ICC profile from colour patches
+  (CSV or HLC in the file name: `RAL_250_60_40`, `..._L84_C52_H85`), 60% ROI,
+  ΔE00 report, `stats`, `check`, `selftest`;
+- colour modes: `Built-in curves`, `No correction (raw)` or your own `.icc`
+  (converted to sRGB, tagged in PNG/JPEG);
+- `hp5400scan.exe --export-icc` — dump the built-in curves as an ICC profile;
+- `diagnose.bat` — driver/USB check without moving the carriage;
 - `scan_document.bat`, `scan_photo.bat`, `scan_preview.bat`;
-- GIMP 2.10 Python-Fu плагин (`tools/gimp`, установка —
+- GIMP 2.10 Python-Fu plug-in (`tools/gimp`; install with
   `tools/install_gimp_plugin.ps1`);
-- документация в `docs/`, лицензии и `SHA256SUMS.txt`.
+- docs in `docs/`, licenses and `SHA256SUMS.txt`.
 
-## Ограничения
+## Limitations
 
-- только планшет (flatbed), TPA/плёнка не поддерживается;
-- USB 1.1: 600 dpi медленно, 2400 dpi — экспериментальный CLI-режим;
-- 64-bit Windows 10/11 (UCRT), Windows 7 не поддерживается;
-- GIMP-плагин требует GIMP 2.10 x64 с Python-Fu.
+- flatbed only; no transparency adapter / film scanning;
+- USB 1.1: 600 dpi is slow, 2400 dpi is an experimental CLI-only mode;
+- 64-bit Windows 10/11 only (UCRT); Windows 7 is not supported;
+- metamerism with the CCFL lamp: neutrals and moderate colours are good
+  (ΔE00 ≈ 1–3), saturated colours can be 4–10 — a scanner is not a
+  spectrophotometer;
+- **the GIMP plug-in has not been sufficiently tested** by the author on
+  real day-to-day work; treat it as experimental and use the GUI/CLI if it
+  misbehaves;
+- not a TWAIN/WIA driver: other applications cannot see the scanner.
 
-## Проверка целостности
+## Integrity check
 
 ```powershell
 Get-FileHash .\hp5400scan.exe -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
+
+## Credits
+
+- Ivan Rodionov — initiator, requirements/specification, hardware testing;
+- AI assistance: deepseek-v4.1-flash-1017 (code, documentation, tests);
+- SANE `hp5400` backend authors (Martijn van Oosterhout, Thomas Soumarmon,
+  Henning Meier-Geinitz, Bertrik Sikken, Ralph Little);
+- libusb-1.0, Little CMS 2, stb_image/stb_image_write.
+
+

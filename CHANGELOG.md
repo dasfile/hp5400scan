@@ -96,11 +96,21 @@ First public release.
 - The first argument is treated as an input when it is `.`, a mask or an
   existing path, so `hp5400profile *.png --out profile.icc` builds without the
   explicit `build` word (it prints `(assuming "build")`).
-- Docs: `docs/hp5400profile.md` — CLI reference for the profiler (inputs,
+- README is now bilingual: `README.md` (English, primary) and `README.ru.md`.
+- `docs/hp5400profile.md` — CLI reference for the profiler (inputs,
   positional paths and masks, defaults, `--holdout`, `--lint`, return codes);
   the tool's `--help` output and the README quick start were updated to match.
+- Credits: project initiated and specified by Ivan Rodionov; development
+  assistance by AI model deepseek-v4.1-flash-1017. The GIMP plug-in is marked
+  as experimental (not sufficiently tested by the author). Release notes are
+  now in English.
 - `profiles/` ships `caparol1.icc` as an example input profile with a README
   that documents its hardware/lamp dependency and the measured ΔE.
+- Build scripts: `tools/build_libusb.ps1` and `tools/build_lcms2.ps1` now run
+  `configure` and `make` in separate bash invocations (MSYS2 autoconf can
+  re-exec the shell and drop the rest of a combined script), and curl download
+  progress no longer trips `$ErrorActionPreference = 'Stop'`. Verified from a
+  fresh clone.
 - Shared `scan_api` layer for CLI and future GUI direct use.
 - GUI: No color correction, sharpen amount, format selector, Reset.
 - GUI preview: page aspect, vertical orientation fix, area selection.

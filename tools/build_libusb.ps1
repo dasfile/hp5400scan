@@ -2,6 +2,7 @@
 # Build libusb-1.0.30 with WinLibs GCC via MSYS2 bash/make.
 
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 
 $Root = Split-Path -Parent $PSScriptRoot
 $ThirdParty = Join-Path $Root 'third_party'
@@ -22,7 +23,7 @@ if (Test-Path (Join-Path $Prefix 'lib\libusb-1.0.a')) {
 
 if (-not (Test-Path $Tar)) {
     Write-Host "Downloading libusb..."
-    & curl.exe -L --fail --max-time 300 -o $Tar $Url
+    & curl.exe -L --fail --silent --show-error --max-time 300 -o $Tar $Url
     if ($LASTEXITCODE -ne 0) { throw "curl failed with exit code $LASTEXITCODE" }
 }
 
@@ -33,28 +34,34 @@ $GccDirPosix = (& $Bash -lc "cygpath -u '$GccDir'").Trim()
 if (-not $RootPosix) { throw "failed to convert path to MSYS2: $Root" }
 if (-not $GccDirPosix) { throw "failed to convert GCC path to MSYS2: $GccDir" }
 
-$Script = @'
+$Configure = @'
 set -e
 export PATH=__GCC__:$PATH
-cd __ROOT__
-cd third_party
+cd __ROOT__/third_party
 if [ ! -d libusb-1.0.30 ]; then
   tar -xjf libusb-1.0.30.tar.bz2
 fi
 cd libusb-1.0.30
-./configure \
-  --host=x86_64-w64-mingw32 \
-  --prefix="$PWD/../libusb" \
-  --disable-shared \
-  --enable-static \
-  CFLAGS="-O2 -Wall"
+./configure --host=x86_64-w64-mingw32 --prefix="$PWD/../libusb" --disable-shared --enable-static CFLAGS="-O2 -Wall"
+'@
+
+$Build = @'
+set -e
+export PATH=__GCC__:$PATH
+cd __ROOT__/third_party/libusb-1.0.30
 make -j4
 make install
 '@
-$Script = $Script.Replace('__ROOT__', $RootPosix).Replace('__GCC__', $GccDirPosix)
 
-& $Bash -lc $Script
-if ($LASTEXITCODE -ne 0) { throw "libusb build failed with exit code $LASTEXITCODE" }
+# Configure and make run in separate bash invocations: MSYS2 autoconf may
+# re-exec the shell, which would silently drop the remaining lines of a
+# combined script ("make install" then never runs).
+foreach ($script in @($Configure, $Build)) {
+    $text = $script.Replace('__ROOT__', $RootPosix).Replace('__GCC__', $GccDirPosix)
+    $text = $text -replace "`r`n", "`n"
+    & $Bash -lc $text
+    if ($LASTEXITCODE -ne 0) { throw "libusb build failed with exit code $LASTEXITCODE" }
+}
 
 $Lib = Join-Path $Prefix 'lib\libusb-1.0.a'
 $Header = Join-Path $Prefix 'include\libusb-1.0\libusb.h'

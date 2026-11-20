@@ -2,7 +2,11 @@
 
 ## hp5400scan
 
-- Ivan Rodionov <asfile@yandex.ru>
+- Ivan Rodionov <asfile@yandex.ru> — initiator of the project, requirements
+  and specification, hardware testing, project maintenance.
+
+Development assistance (code, documentation, tests): AI model
+**deepseek-v4.1-flash-1017**.
 
 ## Ported SANE hp5400 backend
 

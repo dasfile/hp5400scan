@@ -15,6 +15,7 @@ diagnose.bat
 START-HERE.txt
 
 README.md
+README.ru.md
 CHANGELOG.md
 LICENSE
 COPYING
