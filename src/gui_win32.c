@@ -1571,7 +1571,7 @@ static void start_scan(int kind)
         append_log(output);
         append_log("\r\n");
         if (MessageBoxA(g_hwnd, question, "hp5400scan",
-                        MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES) {
+                        MB_ICONWARNING | MB_YESNO) != IDYES) {
             append_log("[OVERWRITE] declined\r\n");
             set_status("Cancelled");
             InterlockedExchange(&g_busy, 0);
