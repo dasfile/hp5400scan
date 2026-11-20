@@ -81,10 +81,18 @@ First public release.
   Caparol (`..._L84_C52_H85`) are converted to Lab without a CSV; new `stats`
   command prints RGB/σ/MAD/clipping and the source files per patch, and warns
   when one HLC code comes from non-repeat filenames.
-- `hp5400profile stats`: new `grad` column (top-bottom illumination gradient,
-  warned above 3 codes) and `--lint` for checking file names against the
-  measurements: ΔE outliers, inverted `L` order inside a hue family and
-  near-duplicate HLC declarations (catches typos like `L55` vs `L75`).
+- `hp5400profile stats` reports a top-bottom illumination gradient per patch
+  (`grad` column; warns on a strong gradient or one that differs from the rest
+  of the set) and gained `--lint`: ΔE outliers, inverted `L` order inside a hue
+  family and near-duplicate HLC declarations — it catches typos like `L55`
+  against `L75`.
+- `hp5400profile` accepts positional inputs (`.`, `*.png`, or a file list) for
+  `stats`/`build`/`check`; wildcards are expanded by the tool, so the same
+  command works in cmd.exe and PowerShell. `--out` defaults to
+  `profile-YYYY-MM-DD.icc` next to the patches, `--report` is optional, and
+  `check` picks the only `.icc` in the folder automatically.
+- `--holdout CODE[,CODE...]` keeps patches out of the fit (build) and checks
+  only them (check), so no `validate\` folder with duplicated scans is needed.
 - Shared `scan_api` layer for CLI and future GUI direct use.
 - GUI: No color correction, sharpen amount, format selector, Reset.
 - GUI preview: page aspect, vertical orientation fix, area selection.

@@ -342,26 +342,14 @@ static void fill_ref(patch_t *patch, const file_ref_t *fref,
     }
 }
 
-static int collect_patches(const char *dir, ref_table_t *refs, double trim,
-                           int require_refs, patch_set_t *set, int *warnings,
-                           char *err, size_t errsz)
+static int build_set(char (*files)[PROFILE_PATH_MAX], int nfiles,
+                     ref_table_t *refs, int require_refs, patch_set_t *set,
+                     int *warnings, char *err, size_t errsz)
 {
-    char (*files)[PROFILE_PATH_MAX] = (char (*)[PROFILE_PATH_MAX])calloc(PROFILE_MAX_PATCHES * PROFILE_MAX_REPEATS, PROFILE_PATH_MAX);
-    int nfiles;
     int unmatched = 0;
 
-    (void)trim;
     memset(set, 0, sizeof(*set));
-    if (!files) {
-        snprintf(err, errsz, "out of memory");
-        return -1;
-    }
     *warnings = 0;
-    nfiles = list_images(dir, files, PROFILE_MAX_PATCHES * PROFILE_MAX_REPEATS,
-                         err, errsz);
-    if (nfiles < 0) {
-        return -1;
-    }
 
     for (int i = 0; i < nfiles; ++i) {
         file_ref_t fref;
@@ -427,8 +415,190 @@ static int collect_patches(const char *dir, ref_table_t *refs, double trim,
             }
         }
     }
-    free(files);
     return 0;
+}
+
+static int append_unique(char (*files)[PROFILE_PATH_MAX], int *count, int max,
+                         const char *path)
+{
+    for (int i = 0; i < *count; ++i) {
+        if (_stricmp(files[i], path) == 0) {
+            return 0;
+        }
+    }
+    if (*count >= max) {
+        return -1;
+    }
+    snprintf(files[*count], PROFILE_PATH_MAX, "%s", path);
+    ++(*count);
+    return 0;
+}
+
+static void pattern_dir(const char *pattern, char *dir, size_t dirsz)
+{
+    const char *s1 = strrchr(pattern, '\\');
+    const char *s2 = strrchr(pattern, '/');
+    const char *sep = (s2 > s1) ? s2 : s1;
+    size_t n;
+
+    if (!sep) {
+        snprintf(dir, dirsz, ".");
+        return;
+    }
+    n = (size_t)(sep - pattern);
+    if (n == 0) {
+        n = 1;              /* "D:\*.png" */
+    }
+    if (n >= dirsz) {
+        n = dirsz - 1;
+    }
+    memcpy(dir, pattern, n);
+    dir[n] = '\0';
+}
+
+/* Expand paths: a directory, a wildcard pattern ("*.png") or explicit files.
+ * Wildcards are expanded here, so the same command works in cmd.exe and in
+ * PowerShell (which does not expand masks for native programs). */
+static int gather_files(const char **paths, int npaths,
+                        char (*files)[PROFILE_PATH_MAX], int max,
+                        char *err, size_t errsz)
+{
+    char (*tmp)[PROFILE_PATH_MAX] =
+        (char (*)[PROFILE_PATH_MAX])calloc((size_t)max, PROFILE_PATH_MAX);
+    int count = 0;
+
+    if (!tmp) {
+        snprintf(err, errsz, "out of memory");
+        return -1;
+    }
+
+    for (int i = 0; i < npaths; ++i) {
+        const char *p = paths[i];
+        DWORD attr = GetFileAttributesA(p);
+        int wildcard = (strchr(p, '*') != NULL || strchr(p, '?') != NULL);
+
+        if (!wildcard && attr != INVALID_FILE_ATTRIBUTES &&
+            (attr & FILE_ATTRIBUTE_DIRECTORY)) {
+            int n = list_images(p, tmp, max, err, errsz);
+            if (n < 0) {
+                free(tmp);
+                return -1;
+            }
+            for (int k = 0; k < n; ++k) {
+                if (append_unique(files, &count, max, tmp[k]) != 0) {
+                    snprintf(err, errsz, "too many files");
+                    free(tmp);
+                    return -1;
+                }
+            }
+        } else if (wildcard) {
+            WIN32_FIND_DATAA fd;
+            HANDLE h = FindFirstFileA(p, &fd);
+            char dir[PROFILE_PATH_MAX];
+            char full[PROFILE_PATH_MAX];
+            int matched = 0;
+
+            if (h == INVALID_HANDLE_VALUE) {
+                snprintf(err, errsz, "no files match: %s", p);
+                free(tmp);
+                return -1;
+            }
+            pattern_dir(p, dir, sizeof(dir));
+            do {
+                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                    continue;
+                }
+                if (!has_image_ext(fd.cFileName)) {
+                    continue;
+                }
+                path_join(full, sizeof(full), dir, fd.cFileName);
+                if (append_unique(files, &count, max, full) != 0) {
+                    snprintf(err, errsz, "too many files");
+                    FindClose(h);
+                    free(tmp);
+                    return -1;
+                }
+                ++matched;
+            } while (FindNextFileA(h, &fd));
+            FindClose(h);
+            if (!matched) {
+                snprintf(err, errsz, "no images match: %s", p);
+                free(tmp);
+                return -1;
+            }
+        } else if (has_image_ext(p)) {
+            if (append_unique(files, &count, max, p) != 0) {
+                snprintf(err, errsz, "too many files");
+                free(tmp);
+                return -1;
+            }
+        } else {
+            snprintf(err, errsz, "not an image or directory: %s", p);
+            free(tmp);
+            return -1;
+        }
+    }
+
+    free(tmp);
+    if (!count) {
+        snprintf(err, errsz, "no patches found");
+        return -1;
+    }
+    qsort(files, (size_t)count, sizeof(files[0]), cmp_str);
+    return count;
+}
+
+static int collect_patches_paths(const char **paths, int npaths,
+                                 ref_table_t *refs, int require_refs,
+                                 patch_set_t *set, int *warnings,
+                                 char *err, size_t errsz)
+{
+    char (*files)[PROFILE_PATH_MAX] = (char (*)[PROFILE_PATH_MAX])calloc(
+        (size_t)PROFILE_MAX_PATCHES * PROFILE_MAX_REPEATS, PROFILE_PATH_MAX);
+    int max = PROFILE_MAX_PATCHES * PROFILE_MAX_REPEATS;
+    int nfiles;
+    int rc;
+
+    if (!files) {
+        snprintf(err, errsz, "out of memory");
+        return -1;
+    }
+    nfiles = gather_files(paths, npaths, files, max, err, errsz);
+    if (nfiles < 0) {
+        free(files);
+        return -1;
+    }
+    rc = build_set(files, nfiles, refs, require_refs, set, warnings, err,
+                   errsz);
+    free(files);
+    return rc;
+}
+
+/* Default profile name for a run without --out: profile-YYYY-MM-DD.icc in the
+ * directory of the first input (or the current directory). */
+static void default_out_path(const char **paths, int npaths, char *buf,
+                             size_t size)
+{
+    SYSTEMTIME st;
+    char dir[PROFILE_PATH_MAX];
+    char name[64];
+
+    if (npaths > 0) {
+        pattern_dir(paths[0], dir, sizeof(dir));
+    } else {
+        snprintf(dir, sizeof(dir), ".");
+    }
+    if (strcmp(dir, ".") == 0) {
+        dir[0] = '\0';
+    }
+    GetLocalTime(&st);
+    snprintf(name, sizeof(name), "profile-%04d-%02d-%02d.icc", st.wYear,
+             st.wMonth, st.wDay);
+    if (dir[0]) {
+        path_join(buf, size, dir, name);
+    } else {
+        snprintf(buf, size, "%s", name);
+    }
 }
 
 static int measure_patches(patch_set_t *set, double trim, int *warnings,
@@ -625,9 +795,106 @@ static int write_report(const char *path, const patch_set_t *set,
     return 0;
 }
 
-static int cmd_build(const char *patches_dir, const char *ref_path,
+/* Count .icc files next to the given input; 1 means "use it automatically". */
+static int find_icc(const char *path, char *found, size_t size)
+{
+    char dir[PROFILE_PATH_MAX];
+    char pattern[PROFILE_PATH_MAX];
+    WIN32_FIND_DATAA fd;
+    HANDLE h;
+    DWORD attr = GetFileAttributesA(path);
+    int hits = 0;
+
+    if (attr != INVALID_FILE_ATTRIBUTES &&
+        !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        pattern_dir(path, dir, sizeof(dir));
+    } else {
+        snprintf(dir, sizeof(dir), "%s", path);
+    }
+    path_join(pattern, sizeof(pattern), dir, "*.icc");
+    h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) {
+        return 0;
+    }
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            continue;
+        }
+        ++hits;
+        path_join(found, size, dir, fd.cFileName);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    return hits;
+}
+
+/* --holdout accepts substring tokens separated by commas or spaces; matching is
+ * case-insensitive, so "Lachs_100,Viola_110" works with codes like
+ * "CAPAROL Lachs 100". */
+static int holdout_matches(const char *code, const char *tokens)
+{
+    const char *p = tokens;
+    char token[64];
+
+    while (p && *p) {
+        size_t n = 0;
+
+        while (*p == ',' || *p == ' ' || *p == ';') {
+            ++p;
+        }
+        while (*p && *p != ',' && *p != ' ' && *p != ';' &&
+               n + 1 < sizeof(token)) {
+            char c = *p++;
+            if (c == '_') {
+                c = ' ';
+            }
+            token[n++] = (char)tolower((unsigned char)c);
+        }
+        token[n] = '\0';
+        if (n > 0) {
+            char lc[PROFILE_CODE_MAX];
+            size_t k = 0;
+
+            for (const char *q = code; *q && k + 1 < sizeof(lc); ++q) {
+                lc[k++] = (char)tolower((unsigned char)*q);
+            }
+            lc[k] = '\0';
+            if (strstr(lc, token) != NULL) {
+                return 1;
+            }
+        }
+        while (*p && *p != ',' && *p != ' ' && *p != ';') {
+            ++p;
+        }
+    }
+    return 0;
+}
+
+/* keep_matching = 1: leave only held-out patches (for check);
+ * keep_matching = 0: drop them (for build). */
+static int apply_holdout(patch_set_t *set, const char *tokens, int keep_matching)
+{
+    int out = 0;
+
+    if (!tokens || !tokens[0]) {
+        return 0;
+    }
+    for (int i = 0; i < set->count; ++i) {
+        int match = holdout_matches(set->items[i].code, tokens);
+
+        if ((keep_matching && match) || (!keep_matching && !match)) {
+            if (out != i) {
+                set->items[out] = set->items[i];
+            }
+            ++out;
+        }
+    }
+    set->count = out;
+    return 0;
+}
+
+static int cmd_build(const char **paths, int npaths, const char *ref_path,
                      const char *out_icc, const char *report_path,
-                     double trim, double forced_gamma)
+                     double trim, double forced_gamma, const char *holdout)
 {
     ref_table_t refs;
     ref_table_t *refs_ptr = NULL;
@@ -656,7 +923,7 @@ static int cmd_build(const char *patches_dir, const char *ref_path,
         }
         refs_ptr = &refs;
     }
-    if (collect_patches(patches_dir, refs_ptr, trim, 1, set, &warnings,
+    if (collect_patches_paths(paths, npaths, refs_ptr, 1, set, &warnings,
                         err, sizeof(err)) != 0) {
         fprintf(stderr, "error: %s\n", err);
         if (refs_ptr) {
@@ -670,6 +937,20 @@ static int cmd_build(const char *patches_dir, const char *ref_path,
             ref_free(&refs);
         }
         return 1;
+    }
+    if (holdout && holdout[0]) {
+        int before = set->count;
+
+        apply_holdout(set, holdout, 0);
+        printf("holdout: %d patch(es) kept out of the fit (%d remain)\n",
+               before - set->count, set->count);
+        if (set->count < 3) {
+            fprintf(stderr, "error: too few patches left after --holdout\n");
+            if (refs_ptr) {
+                ref_free(&refs);
+            }
+            return 1;
+        }
     }
     if (fit_model(set->items, set->count, refs_ptr, forced_gamma, &model,
                   &mean_de, err, sizeof(err)) != 0) {
@@ -878,7 +1159,20 @@ static void lint_patches(const patch_set_t *set, int *warnings)
            "compare it with the declared column, not with absolute values\n");
 }
 
-static int cmd_stats(const char *patches_dir, double trim, int lint)
+static double patch_grad_max(const patch_t *p)
+{
+    double grad = fabs(p->stats.grad[0]);
+
+    if (fabs(p->stats.grad[1]) > grad) {
+        grad = fabs(p->stats.grad[1]);
+    }
+    if (fabs(p->stats.grad[2]) > grad) {
+        grad = fabs(p->stats.grad[2]);
+    }
+    return grad;
+}
+
+static int cmd_stats(const char **paths, int npaths, double trim, int lint)
 {
     patch_set_t *set = (patch_set_t *)calloc(1, sizeof(*set));
     int warnings = 0;
@@ -888,7 +1182,7 @@ static int cmd_stats(const char *patches_dir, double trim, int lint)
         fprintf(stderr, "error: out of memory\n");
         return 1;
     }
-    if (collect_patches(patches_dir, NULL, trim, 0, set, &warnings,
+    if (collect_patches_paths(paths, npaths, NULL, 0, set, &warnings,
                         err, sizeof(err)) != 0) {
         fprintf(stderr, "error: %s\n", err);
         free(set);
@@ -903,28 +1197,44 @@ static int cmd_stats(const char *patches_dir, double trim, int lint)
     printf("%-18s %7s %7s %7s  %5s %5s %5s  %5s %5s %5s  %4s %5s %4s\n",
            "patch", "R", "G", "B", "sR", "sG", "sB", "mR", "mG", "mB",
            "clip", "grad", "ROI");
-    for (int i = 0; i < set->count; ++i) {
-        const patch_t *p = &set->items[i];
-        double clip = p->stats.clip0[0];
-        double grad = fabs(p->stats.grad[0]);
-        if (p->stats.clip0[1] > clip) clip = p->stats.clip0[1];
-        if (p->stats.clip0[2] > clip) clip = p->stats.clip0[2];
-        if (p->stats.clip255[0] > clip) clip = p->stats.clip255[0];
-        if (p->stats.clip255[1] > clip) clip = p->stats.clip255[1];
-        if (p->stats.clip255[2] > clip) clip = p->stats.clip255[2];
-        if (fabs(p->stats.grad[1]) > grad) grad = fabs(p->stats.grad[1]);
-        if (fabs(p->stats.grad[2]) > grad) grad = fabs(p->stats.grad[2]);
-        if (grad > 3.0) {
-            printf("warning: %s: top-bottom gradient %.1f codes; scan all "
-                   "patches at the same position\n", p->code, grad);
-            ++warnings;
+    {
+        double gvals[PROFILE_MAX_PATCHES];
+        double gmed;
+
+        for (int i = 0; i < set->count; ++i) {
+            gvals[i] = patch_grad_max(&set->items[i]);
         }
-        printf("%-18s %7.1f %7.1f %7.1f  %5.1f %5.1f %5.1f  %5.1f %5.1f "
-               "%5.1f  %4.1f %5.1f %4dx%-4d\n",
-               p->code, p->mean[0], p->mean[1], p->mean[2],
-               p->stats.std[0], p->stats.std[1], p->stats.std[2],
-               p->stats.mad[0], p->stats.mad[1], p->stats.mad[2],
-               clip, grad, p->stats.roi_w, p->stats.roi_h);
+        gmed = median_double(gvals, set->count);
+        for (int i = 0; i < set->count; ++i) {
+            const patch_t *p = &set->items[i];
+            double clip = p->stats.clip0[0];
+            double grad = gvals[i];
+
+            if (p->stats.clip0[1] > clip) clip = p->stats.clip0[1];
+            if (p->stats.clip0[2] > clip) clip = p->stats.clip0[2];
+            if (p->stats.clip255[0] > clip) clip = p->stats.clip255[0];
+            if (p->stats.clip255[1] > clip) clip = p->stats.clip255[1];
+            if (p->stats.clip255[2] > clip) clip = p->stats.clip255[2];
+            if (grad > 8.0) {
+                printf("warning: %s: strong top-bottom gradient %.1f codes; "
+                       "the patch is probably not flat against the glass\n",
+                       p->code, grad);
+                ++warnings;
+            } else if (fabs(grad - gmed) > 3.0) {
+                printf("warning: %s: gradient %.1f codes, unlike the rest "
+                       "(median %.1f); re-seat the patch\n",
+                       p->code, grad, gmed);
+                ++warnings;
+            }
+            printf("%-18s %7.1f %7.1f %7.1f  %5.1f %5.1f %5.1f  %5.1f %5.1f "
+                   "%5.1f  %4.1f %5.1f %4dx%-4d\n",
+                   p->code, p->mean[0], p->mean[1], p->mean[2],
+                   p->stats.std[0], p->stats.std[1], p->stats.std[2],
+                   p->stats.mad[0], p->stats.mad[1], p->stats.mad[2],
+                   clip, grad, p->stats.roi_w, p->stats.roi_h);
+        }
+        printf("gradient: median %.1f codes across %d patches\n", gmed,
+               set->count);
     }
     if (lint) {
         lint_patches(set, &warnings);
@@ -944,9 +1254,9 @@ static int cmd_stats(const char *patches_dir, double trim, int lint)
     return 0;
 }
 
-static int cmd_check(const char *patches_dir, const char *ref_path,
+static int cmd_check(const char **paths, int npaths, const char *ref_path,
                      const char *icc_path, const char *report_path,
-                     double trim)
+                     double trim, const char *holdout)
 {
     ref_table_t refs;
     ref_table_t *refs_ptr = NULL;
@@ -973,7 +1283,7 @@ static int cmd_check(const char *patches_dir, const char *ref_path,
         }
         refs_ptr = &refs;
     }
-    if (collect_patches(patches_dir, refs_ptr, trim, 1, set, &warnings,
+    if (collect_patches_paths(paths, npaths, refs_ptr, 1, set, &warnings,
                         err, sizeof(err)) != 0) {
         fprintf(stderr, "error: %s\n", err);
         if (refs_ptr) {
@@ -987,6 +1297,17 @@ static int cmd_check(const char *patches_dir, const char *ref_path,
             ref_free(&refs);
         }
         return 1;
+    }
+    if (holdout && holdout[0]) {
+        apply_holdout(set, holdout, 1);
+        printf("holdout: checking %d held-out patch(es)\n", set->count);
+        if (set->count < 1) {
+            fprintf(stderr, "error: --holdout matched nothing\n");
+            if (refs_ptr) {
+                ref_free(&refs);
+            }
+            return 1;
+        }
     }
     if (check_profile(icc_path, set->items, set->count, refs_ptr, &mean_de,
                       &p95, &max_de, &worst, de, err, sizeof(err)) != 0) {
@@ -1060,12 +1381,16 @@ static int cmd_template(const char *codes, const char *out_path)
 int main(int argc, char **argv)
 {
     const char *cmd;
-    const char *patches = NULL;
+    const char *inputs[64];
+    int ninputs = 0;
     const char *ref = NULL;
     const char *out = NULL;
     const char *profile = NULL;
     const char *report = NULL;
     const char *codes = NULL;
+    const char *holdout = NULL;
+    char out_buf[PROFILE_PATH_MAX];
+    char found_icc[PROFILE_PATH_MAX];
     double trim = 0.20;
     double gamma = 0.0;
     int lint = 0;
@@ -1097,7 +1422,11 @@ int main(int argc, char **argv)
 
     for (int i = 2; i < argc; ++i) {
         if (strcmp(argv[i], "--patches") == 0 && i + 1 < argc) {
-            patches = argv[++i];
+            if (ninputs < 64) {
+                inputs[ninputs++] = argv[++i];
+            } else {
+                ++i;
+            }
         } else if (strcmp(argv[i], "--ref") == 0 && i + 1 < argc) {
             ref = argv[++i];
         } else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc) {
@@ -1112,35 +1441,67 @@ int main(int argc, char **argv)
             trim = atof(argv[++i]);
         } else if (strcmp(argv[i], "--lint") == 0) {
             lint = 1;
+        } else if (strcmp(argv[i], "--holdout") == 0 && i + 1 < argc) {
+            holdout = argv[++i];
         } else if (strcmp(argv[i], "--gamma") == 0 && i + 1 < argc) {
             gamma = atof(argv[++i]);
-        } else {
+        } else if (argv[i][0] == '-' && argv[i][1] != '\0') {
             fprintf(stderr, "unknown argument: %s\n", argv[i]);
             usage();
             return 1;
+        } else {
+            /* Positional input: file, directory or wildcard pattern. */
+            if (ninputs < 64) {
+                inputs[ninputs++] = argv[i];
+            } else {
+                fprintf(stderr, "error: too many inputs\n");
+                return 1;
+            }
         }
     }
 
     if (strcmp(cmd, "stats") == 0) {
-        if (!patches) {
-            fprintf(stderr, "error: --patches is required\n");
+        if (!ninputs) {
+            fprintf(stderr, "error: give a directory, a mask or image files\n");
             return 1;
         }
-        return cmd_stats(patches, trim, lint);
+        return cmd_stats(inputs, ninputs, trim, lint);
     }
     if (strcmp(cmd, "build") == 0) {
-        if (!patches || !out) {
-            fprintf(stderr, "error: --patches and --out are required\n");
+        if (!ninputs) {
+            fprintf(stderr, "error: give a directory, a mask or image files\n");
             return 1;
         }
-        return cmd_build(patches, ref, out, report, trim, gamma);
+        if (!out) {
+            default_out_path(inputs, ninputs, out_buf, sizeof(out_buf));
+            out = out_buf;
+        }
+        printf("profile will be written to %s\n", out);
+        return cmd_build(inputs, ninputs, ref, out, report, trim, gamma, holdout);
     }
     if (strcmp(cmd, "check") == 0) {
-        if (!patches || !profile) {
-            fprintf(stderr, "error: --patches and --profile are required\n");
+        if (!ninputs) {
+            fprintf(stderr, "error: give a directory, a mask or image files\n");
             return 1;
         }
-        return cmd_check(patches, ref, profile, report, trim);
+        if (!profile) {
+            int hits = find_icc(inputs[0], found_icc, sizeof(found_icc));
+
+            if (hits == 1) {
+                profile = found_icc;
+                printf("using profile %s\n", profile);
+            } else if (hits == 0) {
+                fprintf(stderr, "error: --profile is required (no .icc in %s)\n",
+                        inputs[0]);
+                return 1;
+            } else {
+                fprintf(stderr,
+                        "error: several .icc in %s; pass --profile explicitly\n",
+                        inputs[0]);
+                return 1;
+            }
+        }
+        return cmd_check(inputs, ninputs, ref, profile, report, trim, holdout);
     }
     if (strcmp(cmd, "template") == 0) {
         return cmd_template(codes, out);

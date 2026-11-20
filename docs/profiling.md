@@ -7,33 +7,38 @@
 Профиль нужен, если важна точность цвета. Без него работают встроенные
 tone-curves (`Built-in curves`) — это нормальный режим по умолчанию.
 
-## 0. Папки и пути
+## 0. Папки и пути: всё в одной папке
 
-Рекомендуемая раскладка рядом с распакованным zip:
+Держи плашки, профиль и отчёт **в одной папке** — копировать ничего не нужно:
 
 ```text
-D:\Tools\hp5400scan\
-  hp5400scan.exe
-  hp5400profile.exe
-  patches\      ← raw-сканы эталонных плашек для построения профиля (build)
-  validate\     ← контрольные плашки, не входящие в профиль (только check)
-  ral-2026-11-19.icc
-  report.md
+D:\Scans\caparol\
+  CAPAROL_Baccara_15_L55_C40_H15.png
+  CAPAROL_Granit_60_L88_C0_H0.png
+  ...                              ← остальные плашки
+  caparol-2026-11-20.icc           ← результат build
+  report.md                        ← отчёт (если указан --report)
 ```
 
 ```powershell
-cd D:\Tools\hp5400scan
-New-Item -ItemType Directory -Force patches,validate
+cd D:\Scans\caparol
+D:\Tools\hp5400scan\hp5400profile.exe stats . --lint
+D:\Tools\hp5400scan\hp5400profile.exe build . --out caparol-2026-11-20.icc --report report.md
+D:\Tools\hp5400scan\hp5400profile.exe check . --profile caparol-2026-11-20.icc
 ```
 
-- Имена `patches` и `validate` — соглашение, не требование: путь всегда
-  передаётся флагом `--patches`.
-- `--out` и `--report` считаются от **текущей папки PowerShell**;
-  `--patches` — тоже, если путь относительный.
-- В GUI путь `patches\RAL_250_60_40.png` считается от папки, где лежит
-  `hp5400gui.exe`; можно указать и абсолютный путь.
-- Если папки нет, утилита напишет `no images found in ...`.
-- Пути с пробелами бери в кавычки: `--patches "D:\My Scans\patches"`.
+Правила:
+
+- вход можно задать **позиционно**: `.` (папка), `*.png` (маска) или явные
+  файлы (`a.png b.png`). Старый `--patches DIR` тоже работает;
+- маски раскрывает сама утилита, поэтому `*.png` одинаково работает в
+  `cmd.exe` и PowerShell;
+- поддерживаются `*.png` и `*.ppm`; `.icc`, `*.md` и прочее игнорируются;
+- `--out` по умолчанию — `profile-ГГГГ-ММ-ДД.icc` рядом с плашками;
+  `--report` не указан — файл не создаётся, сводка идёт в консоль;
+- `check` без `--profile` берёт единственный `.icc` из папки (если их
+  несколько — попросит указать явно);
+- пути с пробелами бери в кавычки: `"D:\My Scans\caparol"`.
 
 ## 1. Что понадобится
 
@@ -211,35 +216,48 @@ names`: скорее всего, двум разным плашкам дали �
 ## 5. Сборка профиля
 
 ```powershell
-.\hp5400profile.exe build `
-  --patches patches `
-  --out ral-2026-11-19.icc `
-  --report report.md
+cd D:\Scans\caparol
+D:\Tools\hp5400scan\hp5400profile.exe build . `
+  --out caparol-2026-11-20.icc `
+  --report report.md `
+  --holdout Lachs_100,Lachs_110,Viola_110,Verona_140
 ```
+
+- `.` — все плашки в текущей папке (можно `--patches DIR`, `*.png` или список файлов);
+- `--holdout` — плашки, которые **не участвуют** в построении профиля;
+  их потом проверяет `check`. Копировать в отдельную папку не нужно.
+  Совпадение — по подстроке кода, регистр не важен (`Lachs_100` = `Lachs 100`);
+- `--out` можно не указывать: профиль ляжет рядом с плашками как
+  `profile-ГГГГ-ММ-ДД.icc`;
+- `--report` можно не указывать: сводка будет только в консоли.
 
 Для RAL Design/Caparol CSV не нужен — эталон берётся из HLC в имени файла.
 Для RAL Classic/Pantone добавь `--ref ral.csv`.
 
 Утилите нужно минимум 6 плашек; для нормального профиля — 24–30.
-Опции:
+Другие опции:
 - `--trim 0.20` — доля обрезки с каждого края (по умолчанию 0.20);
-- `--gamma G` — зафиксировать гамму вместо автоподбора;
-- `--report FILE.md` — отчёт.
+- `--gamma G` — зафиксировать гамму вместо автоподбора.
 
 В консоли будет:
 ```text
-patches: 26, gamma 1.02/0.98/1.00
-dE00: mean 1.84, p95 2.71, max 4.12 (worst: RAL ...)
+profile will be written to caparol-2026-11-20.icc
+holdout: 4 patch(es) kept out of the fit (15 remain)
+patches: 15, gamma 1.00/1.00/1.00
+dE00: mean 4.59, p95 8.09, max 12.23 (worst: CAPAROL Verona 130)
 ```
 `mean` — training-ошибка на тех же плашках; для честной проверки нужен §6.
 
 ## 6. Проверка на отложенных плашках
 
 ```powershell
-.\hp5400profile.exe check `
-  --patches validate `
-  --profile ral-2026-11-19.icc
+D:\Tools\hp5400scan\hp5400profile.exe check . `
+  --holdout Lachs_100,Lachs_110,Viola_110,Verona_140
 ```
+
+`--profile` можно не указывать, если в папке ровно один `.icc` — утилита
+возьмёт его и напишет `using profile ...`. Если профилей несколько,
+укажи явно: `--profile caparol-2026-11-20.icc`.
 
 Как читать:
 - `mean ΔE00 < 2` — хорошо;
