@@ -88,6 +88,12 @@ static HWND g_format;
 static HWND g_units;
 static HWND g_preset;
 static HWND g_lock;
+static HWND g_next;
+static HWND g_lbl_x;
+static HWND g_lbl_y;
+static HWND g_apply;
+static HWND g_browse;
+static HWND g_lbl_format;
 static HWND g_preview;
 static HWND g_log;
 static HWND g_status;
@@ -552,6 +558,7 @@ static void apply_xy_text(void)
 static WNDPROC g_area_old_proc;
 static WNDPROC g_x_old_proc;
 static WNDPROC g_y_old_proc;
+static WNDPROC g_output_old_proc;
 
 static LRESULT CALLBACK edit_subclass_proc(HWND hwnd, UINT msg, WPARAM wparam,
                                            LPARAM lparam)
@@ -563,11 +570,16 @@ static LRESULT CALLBACK edit_subclass_proc(HWND hwnd, UINT msg, WPARAM wparam,
         old = g_x_old_proc;
     } else if (id == IDC_Y) {
         old = g_y_old_proc;
+    } else if (id == IDC_OUTPUT) {
+        old = g_output_old_proc;
     }
 
     if (msg == WM_KEYDOWN && wparam == VK_RETURN) {
         if (id == IDC_X || id == IDC_Y) {
             apply_xy_text();
+        } else if (id == IDC_OUTPUT) {
+            PostMessageA(GetParent(hwnd), WM_COMMAND,
+                         MAKEWPARAM(IDC_SCAN, BN_CLICKED), 0);
         } else {
             apply_area_text();
         }
@@ -1052,16 +1064,16 @@ static void create_controls(void)
                           ES_AUTOHSCROLL | WS_BORDER,
                           432, 13, 120, 24, IDC_AREA);
     install_edit_subclass(g_area, &g_area_old_proc);
-    make_control("STATIC", "X:", SS_LEFT, 558, 16, 16, 20, 0);
+    g_lbl_x = make_control("STATIC", "X:", SS_LEFT, 558, 16, 16, 20, 0);
     g_x = make_control("EDIT", "0.0", ES_AUTOHSCROLL | WS_BORDER,
                        574, 13, 54, 24, IDC_X);
     install_edit_subclass(g_x, &g_x_old_proc);
-    make_control("STATIC", "Y:", SS_LEFT, 632, 16, 16, 20, 0);
+    g_lbl_y = make_control("STATIC", "Y:", SS_LEFT, 632, 16, 16, 20, 0);
     g_y = make_control("EDIT", "0.0", ES_AUTOHSCROLL | WS_BORDER,
                        648, 13, 54, 24, IDC_Y);
     install_edit_subclass(g_y, &g_y_old_proc);
-    make_control("BUTTON", "Apply", BS_PUSHBUTTON,
-                 708, 13, 52, 24, IDC_AREAAPPLY);
+    g_apply = make_control("BUTTON", "Apply", BS_PUSHBUTTON,
+                           708, 13, 52, 24, IDC_AREAAPPLY);
     g_lock = make_control("BUTTON", "Lock size", BS_AUTOCHECKBOX,
                           766, 13, 90, 24, IDC_LOCKSIZE);
     g_preset = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
@@ -1072,8 +1084,8 @@ static void create_controls(void)
     SendMessageA(g_preset, CB_ADDSTRING, 0, (LPARAM)"100x150 mm");
     SendMessageA(g_preset, CB_ADDSTRING, 0, (LPARAM)"A4");
     SendMessageA(g_preset, CB_SETCURSEL, 0, 0);
-    make_control("BUTTON", "Next patch", BS_PUSHBUTTON,
-                 1002, 13, 104, 24, IDC_NEXTPATCH);
+    g_next = make_control("BUTTON", "Next patch", BS_PUSHBUTTON,
+                          1002, 13, 104, 24, IDC_NEXTPATCH);
 
     make_control("STATIC", "Profile:", SS_LEFT, 12, 52, 70, 20, 0);
     g_profile = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
@@ -1089,10 +1101,11 @@ static void create_controls(void)
     g_output = make_control("EDIT", out_path,
                             ES_AUTOHSCROLL | WS_BORDER,
                             350, 49, 250, 24, IDC_OUTPUT);
-    make_control("BUTTON", "Browse...", BS_PUSHBUTTON,
-                 610, 48, 90, 26, IDC_BROWSE);
+    install_edit_subclass(g_output, &g_output_old_proc);
+    g_browse = make_control("BUTTON", "Browse...", BS_PUSHBUTTON,
+                            610, 48, 90, 26, IDC_BROWSE);
 
-    make_control("STATIC", "Format:", SS_LEFT, 710, 52, 45, 20, 0);
+    g_lbl_format = make_control("STATIC", "Format:", SS_LEFT, 710, 52, 45, 20, 0);
     g_format = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
                             760, 49, 90, 200, IDC_FORMAT);
     SendMessageA(g_format, CB_ADDSTRING, 0, (LPARAM)"PNG");
@@ -1116,9 +1129,9 @@ static void create_controls(void)
                              680, 88, 80, 24, IDC_SHARPEN);
     g_sharpamt = make_control("EDIT", "50", ES_NUMBER | WS_BORDER,
                               765, 88, 45, 24, IDC_SHARPAMT);
-    make_control("STATIC", "Gamma:", SS_LEFT, 820, 88, 45, 20, 0);
+    make_control("STATIC", "Gamma:", SS_LEFT, 816, 88, 56, 20, 0);
     g_gamma_edit = make_control("EDIT", "0", ES_AUTOHSCROLL | WS_BORDER,
-                                870, 88, 60, 24, IDC_GAMMA);
+                                874, 88, 56, 24, IDC_GAMMA);
     make_control("STATIC", "Color:", SS_LEFT, 820, 124, 45, 20, 0);
     g_color = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
                            868, 120, 170, 260, IDC_COLOR);
@@ -1760,7 +1773,7 @@ static void choose_output(void)
     ofn.lpstrFile = file;
     ofn.nMaxFile = sizeof(file);
     ofn.lpstrDefExt = "png";
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+    ofn.Flags = OFN_PATHMUSTEXIST;
 
     if (GetSaveFileNameA(&ofn)) {
         SetWindowTextA(g_output, file);
@@ -1835,6 +1848,16 @@ static void layout_controls(HWND hwnd)
     int top = 150;
     int margin = 12;
     int log_width = 420;
+    int right;
+    int cluster_w;
+    int cx;
+    int area_x = 432;
+    int area_w;
+    int fx;
+    int flx;
+    int bx;
+    int out_x = 350;
+    int out_w;
 
     GetClientRect(hwnd, &rc);
     width = rc.right - rc.left;
@@ -1842,6 +1865,76 @@ static void layout_controls(HWND hwnd)
     if (width <= 0 || height <= 0) {
         return;
     }
+    right = width - margin;
+
+    /* Row 1: X/Y/Apply/Lock/preset/Next patch are right-anchored so that the
+     * Area field can grow with the window. */
+    cluster_w = 16 + 8 + 54 + 8 + 16 + 8 + 54 + 8 + 52 + 8 + 90 + 8 + 130 +
+                8 + 104;
+    area_w = right - cluster_w - 8 - area_x;
+    if (area_w < 120) {
+        area_w = 120;
+    }
+    if (area_w > 320) {
+        area_w = 320;
+    }
+    if (g_area) {
+        MoveWindow(g_area, area_x, 13, area_w, 24, TRUE);
+    }
+    cx = right - cluster_w;
+    if (g_lbl_x) {
+        MoveWindow(g_lbl_x, cx, 16, 16, 20, TRUE);
+    }
+    cx += 16 + 8;
+    if (g_x) {
+        MoveWindow(g_x, cx, 13, 54, 24, TRUE);
+    }
+    cx += 54 + 8;
+    if (g_lbl_y) {
+        MoveWindow(g_lbl_y, cx, 16, 16, 20, TRUE);
+    }
+    cx += 16 + 8;
+    if (g_y) {
+        MoveWindow(g_y, cx, 13, 54, 24, TRUE);
+    }
+    cx += 54 + 8;
+    if (g_apply) {
+        MoveWindow(g_apply, cx, 13, 52, 24, TRUE);
+    }
+    cx += 52 + 8;
+    if (g_lock) {
+        MoveWindow(g_lock, cx, 13, 90, 24, TRUE);
+    }
+    cx += 90 + 8;
+    if (g_preset) {
+        MoveWindow(g_preset, cx, 12, 130, 220, TRUE);
+    }
+    cx += 130 + 8;
+    if (g_next) {
+        MoveWindow(g_next, cx, 13, 104, 24, TRUE);
+    }
+
+    /* Row 2: Browse/Format are right-anchored, Output stretches. */
+    fx = right - 90;
+    flx = fx - 8 - 45;
+    bx = flx - 8 - 90;
+    out_w = bx - 8 - out_x;
+    if (out_w < 200) {
+        out_w = 200;
+    }
+    if (g_output) {
+        MoveWindow(g_output, out_x, 49, out_w, 24, TRUE);
+    }
+    if (g_browse) {
+        MoveWindow(g_browse, bx, 48, 90, 26, TRUE);
+    }
+    if (g_lbl_format) {
+        MoveWindow(g_lbl_format, flx, 52, 45, 20, TRUE);
+    }
+    if (g_format) {
+        MoveWindow(g_format, fx, 49, 90, 200, TRUE);
+    }
+
     if (g_log) {
         MoveWindow(g_log, margin, top, log_width,
                    height - top - margin, TRUE);
@@ -1876,7 +1969,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
 
     case WM_GETMINMAXINFO: {
         MINMAXINFO *mmi = (MINMAXINFO *)lparam;
-        mmi->ptMinTrackSize.x = 900;
+        mmi->ptMinTrackSize.x = 1160;
         mmi->ptMinTrackSize.y = 600;
         return 0;
     }
@@ -2192,7 +2285,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmdline, int show)
     hwnd = CreateWindowExA(
         0, "Hp5400Gui", title,
         WS_OVERLAPPEDWINDOW,
-        CW_USEDEFAULT, CW_USEDEFAULT, 1120, 760,
+        CW_USEDEFAULT, CW_USEDEFAULT, 1280, 820,
         NULL, NULL, instance, NULL);
     if (!hwnd) {
         return 1;

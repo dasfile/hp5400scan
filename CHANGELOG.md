@@ -25,6 +25,11 @@ First public release.
   - profiles A4/Photo/Preview/Custom;
   - Smoke, Preview, Scan, Cancel;
   - live log, timestamped output, Open in GIMP, Open folder.
+- GUI: `Area` and `Output` fields stretch with the window; `X`/`Y`/`Apply`/
+  `Lock size`/preset/`Next patch` and `Browse...`/`Format` are right-anchored.
+  Default window is 1280×820, minimum width 1160. `Ctrl+A` works in `Output`
+  and Enter there starts a scan. Only `Scan` asks about overwriting an
+  existing file (`Browse...` no longer prompts).
 - GUI: `Preview 75 dpi` writes to a temporary file
   (`%TEMP%\hp5400scan-preview.ppm`) and never overwrites the `Output`
   file; scanning over an existing file asks for confirmation (default `No`)
