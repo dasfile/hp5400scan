@@ -30,7 +30,7 @@ static void usage(void)
     printf("                        [--ref FILE.csv] [--holdout CODE,...]\n");
     printf("                        [--report FILE.md] [--trim 0.20]\n");
     printf("  hp5400profile stats   [INPUT...] [--lint]\n");
-    printf("                        [--trim 0.20]\n");
+    printf("                        [--trim 0.20] [--despeckle N]\n");
     printf("  hp5400profile template --codes RAL1003,RAL3020 --out FILE.csv\n");
     printf("  hp5400profile selftest | --version | --help\n");
     printf("\n");
@@ -43,6 +43,9 @@ static void usage(void)
     printf("Defaults: --out   -> profile-YYYY-MM-DD.icc next to the images\n");
     printf("          --report-> none (summary goes to the console)\n");
     printf("          --profile-> the only .icc in the input directory\n");
+    printf("\n");
+    printf("--despeckle N  remove isolated dust inside the ROI (N = 1..3, off\n");
+    printf("               by default); images on disk are not modified\n");
     printf("\n");
     printf("CSV: code;L;a;b  or  code;R;G;B, delimiter ';' or ',',\n");
     printf("     optional # illuminant=D65|D50, # observer=2|10, # source=...\n");
@@ -616,7 +619,8 @@ static void default_out_path(const char **paths, int npaths, char *buf,
     }
 }
 
-static int measure_patches(patch_set_t *set, double trim, int *warnings,
+static int measure_patches(patch_set_t *set, double trim, int despeckle,
+                           int *warnings,
                            char *err, size_t errsz)
 {
     for (int i = 0; i < set->count; ++i) {
@@ -633,7 +637,7 @@ static int measure_patches(patch_set_t *set, double trim, int *warnings,
         if (image_load(p->files[0], &first, err, errsz) != 0) {
             return -1;
         }
-        if (patch_stats(&first, trim, &st, err, errsz) != 0) {
+        if (patch_stats(&first, trim, despeckle, &st, err, errsz) != 0) {
             image_free(&first);
             return -1;
         }
@@ -663,7 +667,7 @@ static int measure_patches(patch_set_t *set, double trim, int *warnings,
                 ++(*warnings);
                 continue;
             }
-            if (patch_stats(&img, trim, &st2, err, errsz) != 0) {
+            if (patch_stats(&img, trim, despeckle, &st2, err, errsz) != 0) {
                 image_free(&img);
                 image_free(&first);
                 return -1;
@@ -909,7 +913,8 @@ static int apply_holdout(patch_set_t *set, const char *tokens, int keep_matching
 
 static int cmd_build(const char **paths, int npaths, const char *ref_path,
                      const char *out_icc, const char *report_path,
-                     double trim, double forced_gamma, const char *holdout)
+                     double trim, double forced_gamma, const char *holdout,
+                     int despeckle)
 {
     ref_table_t refs;
     ref_table_t *refs_ptr = NULL;
@@ -946,7 +951,7 @@ static int cmd_build(const char **paths, int npaths, const char *ref_path,
         }
         return 1;
     }
-    if (measure_patches(set, trim, &warnings, err, sizeof(err)) != 0) {
+    if (measure_patches(set, trim, despeckle, &warnings, err, sizeof(err)) != 0) {
         fprintf(stderr, "error: %s\n", err);
         if (refs_ptr) {
             ref_free(&refs);
@@ -1187,7 +1192,8 @@ static double patch_grad_max(const patch_t *p)
     return grad;
 }
 
-static int cmd_stats(const char **paths, int npaths, double trim, int lint)
+static int cmd_stats(const char **paths, int npaths, double trim, int lint,
+                     int despeckle)
 {
     patch_set_t *set = (patch_set_t *)calloc(1, sizeof(*set));
     int warnings = 0;
@@ -1203,7 +1209,7 @@ static int cmd_stats(const char **paths, int npaths, double trim, int lint)
         free(set);
         return 1;
     }
-    if (measure_patches(set, trim, &warnings, err, sizeof(err)) != 0) {
+    if (measure_patches(set, trim, despeckle, &warnings, err, sizeof(err)) != 0) {
         fprintf(stderr, "error: %s\n", err);
         free(set);
         return 1;
@@ -1271,7 +1277,7 @@ static int cmd_stats(const char **paths, int npaths, double trim, int lint)
 
 static int cmd_check(const char **paths, int npaths, const char *ref_path,
                      const char *icc_path, const char *report_path,
-                     double trim, const char *holdout)
+                     double trim, const char *holdout, int despeckle)
 {
     ref_table_t refs;
     ref_table_t *refs_ptr = NULL;
@@ -1306,7 +1312,7 @@ static int cmd_check(const char **paths, int npaths, const char *ref_path,
         }
         return 1;
     }
-    if (measure_patches(set, trim, &warnings, err, sizeof(err)) != 0) {
+    if (measure_patches(set, trim, despeckle, &warnings, err, sizeof(err)) != 0) {
         fprintf(stderr, "error: %s\n", err);
         if (refs_ptr) {
             ref_free(&refs);
@@ -1426,6 +1432,7 @@ int main(int argc, char **argv)
     double trim = 0.20;
     double gamma = 0.0;
     int lint = 0;
+    int despeckle = 0;
 
     if (argc < 2) {
         usage();
@@ -1489,6 +1496,14 @@ int main(int argc, char **argv)
             lint = 1;
         } else if (strcmp(argv[i], "--holdout") == 0 && i + 1 < argc) {
             holdout = argv[++i];
+        } else if (strcmp(argv[i], "--despeckle") == 0 && i + 1 < argc) {
+            despeckle = atoi(argv[++i]);
+            if (despeckle < 1) {
+                despeckle = 1;
+            }
+            if (despeckle > 3) {
+                despeckle = 3;
+            }
         } else if (strcmp(argv[i], "--gamma") == 0 && i + 1 < argc) {
             gamma = atof(argv[++i]);
         } else if (argv[i][0] == '-' && argv[i][1] != '\0') {
@@ -1515,7 +1530,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "error: give a directory, a mask or image files\n");
             return 1;
         }
-        return cmd_stats(inputs, ninputs, trim, lint);
+        return cmd_stats(inputs, ninputs, trim, lint, despeckle);
     }
     if (strcmp(cmd, "build") == 0) {
         if (!ninputs) {
@@ -1527,7 +1542,8 @@ int main(int argc, char **argv)
             out = out_buf;
         }
         printf("profile will be written to %s\n", out);
-        return cmd_build(inputs, ninputs, ref, out, report, trim, gamma, holdout);
+        return cmd_build(inputs, ninputs, ref, out, report, trim, gamma,
+                         holdout, despeckle);
     }
     if (strcmp(cmd, "check") == 0) {
         if (!ninputs) {
@@ -1551,7 +1567,8 @@ int main(int argc, char **argv)
                 return 1;
             }
         }
-        return cmd_check(inputs, ninputs, ref, profile, report, trim, holdout);
+        return cmd_check(inputs, ninputs, ref, profile, report, trim, holdout,
+                         despeckle);
     }
     if (strcmp(cmd, "template") == 0) {
         return cmd_template(codes, out);

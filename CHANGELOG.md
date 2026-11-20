@@ -106,6 +106,10 @@ First public release.
   now in English.
 - `profiles/` ships `caparol1.icc` as an example input profile with a README
   that documents its hardware/lamp dependency and the measured ΔE.
+- `hp5400profile` gained `--despeckle N` (N = 1…3): isolated dust inside the ROI
+  is replaced by the local median before measuring; files on disk are untouched.
+  Measured effect of dust itself is ≤0.2 codes, so retouching patches by hand is
+  no longer needed.
 - Build scripts: `tools/build_libusb.ps1` and `tools/build_lcms2.ps1` now run
   `configure` and `make` in separate bash invocations (MSYS2 autoconf can
   re-exec the shell and drop the rest of a combined script), ignore harmless

@@ -108,8 +108,8 @@ ref_row_t *ref_find_row(ref_table_t *table, const char *code);
 int image_load(const char *path, image_t *img, char *err, size_t errsz);
 void image_free(image_t *img);
 int image_write_ppm(const char *path, int w, int h, const unsigned char *rgb);
-int patch_stats(const image_t *img, double trim, patch_stats_t *st,
-                char *err, size_t errsz);
+int patch_stats(const image_t *img, double trim, int despeckle,
+                patch_stats_t *st, char *err, size_t errsz);
 
 /* --- profile_fit.c --- */
 int fit_model(patch_t *patches, int count, ref_table_t *refs,

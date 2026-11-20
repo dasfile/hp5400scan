@@ -53,10 +53,81 @@ int image_write_ppm(const char *path, int w, int h, const unsigned char *rgb)
     return 0;
 }
 
-int patch_stats(const image_t *img, double trim, patch_stats_t *st,
-                char *err, size_t errsz)
+/* Dust/speckle removal: a pixel that differs from the local median by more
+ * than 15 codes is replaced by that median. Flat areas and textures are left
+ * alone (the threshold is well above scanner noise), only isolated dust and
+ * hair specks are removed. Works on a copy of the ROI, the input image is
+ * never modified. */
+static unsigned char *despeckle_roi(const image_t *img, int x0, int y0,
+                                    int rw, int rh, int radius)
+{
+    unsigned char *out = (unsigned char *)malloc((size_t)rw * (size_t)rh * 3u);
+    int vals[81];
+    int k = 2 * radius + 1;
+
+    if (!out) {
+        return NULL;
+    }
+    if (k * k > (int)(sizeof(vals) / sizeof(vals[0]))) {
+        free(out);
+        return NULL;
+    }
+    for (int yy = y0; yy < y0 + rh; ++yy) {
+        for (int xx = x0; xx < x0 + rw; ++xx) {
+            const unsigned char *src = img->rgb +
+                ((size_t)yy * img->w + (size_t)xx) * 3u;
+            unsigned char *dst = out +
+                ((size_t)(yy - y0) * (size_t)rw + (size_t)(xx - x0)) * 3u;
+
+            for (int c = 0; c < 3; ++c) {
+                int n = 0;
+                int med;
+
+                for (int dy = -radius; dy <= radius; ++dy) {
+                    int sy = yy + dy;
+                    if (sy < y0 || sy >= y0 + rh) {
+                        continue;
+                    }
+                    for (int dx = -radius; dx <= radius; ++dx) {
+                        int sx = xx + dx;
+                        const unsigned char *p;
+
+                        if (sx < x0 || sx >= x0 + rw) {
+                            continue;
+                        }
+                        p = img->rgb + ((size_t)sy * img->w + (size_t)sx) * 3u;
+                        vals[n++] = p[c];
+                    }
+                }
+                /* insertion sort: n <= 49 */
+                for (int i = 1; i < n; ++i) {
+                    int v = vals[i];
+                    int j = i - 1;
+
+                    while (j >= 0 && vals[j] > v) {
+                        vals[j + 1] = vals[j];
+                        --j;
+                    }
+                    vals[j + 1] = v;
+                }
+                med = vals[n / 2];
+                dst[c] = (abs((int)src[c] - med) > 15)
+                             ? (unsigned char)med
+                             : src[c];
+            }
+        }
+    }
+    return out;
+}
+
+int patch_stats(const image_t *img, double trim, int despeckle,
+                patch_stats_t *st, char *err, size_t errsz)
 {
     int x0, x1, y0, y1;
+    int rw, rh;
+    unsigned char *work = NULL;
+    const unsigned char *base;
+    size_t stride;
 
     memset(st, 0, sizeof(*st));
     if (trim < 0.0) {
@@ -76,6 +147,23 @@ int patch_stats(const image_t *img, double trim, patch_stats_t *st,
                  st->roi_w, st->roi_h);
         return -1;
     }
+    rw = st->roi_w;
+    rh = st->roi_h;
+    if (despeckle > 0) {
+        work = despeckle_roi(img, x0, y0, rw, rh, despeckle);
+        if (!work) {
+            snprintf(err, errsz, "out of memory (despeckle)");
+            return -1;
+        }
+        base = work;
+        stride = (size_t)rw * 3u;
+    } else {
+        base = img->rgb + ((size_t)y0 * img->w + (size_t)x0) * 3u;
+        stride = (size_t)img->w * 3u;
+    }
+
+#define PIX(x, y, ch) \
+    base[(size_t)((y) - y0) * stride + (size_t)((x) - x0) * 3u + (size_t)(ch)]
 
     for (int c = 0; c < 3; ++c) {
         double sum = 0.0;
@@ -90,10 +178,8 @@ int patch_stats(const image_t *img, double trim, patch_stats_t *st,
         double limit;
 
         for (int y = y0; y < y1; ++y) {
-            const unsigned char *row = img->rgb +
-                ((size_t)y * img->w + x0) * 3u;
             for (int x = x0; x < x1; ++x) {
-                int v = row[(size_t)x * 3u + c];
+                int v = PIX(x, y, c);
                 sum += v;
                 sum2 += (double)v * v;
                 ++hist[v];
@@ -119,10 +205,8 @@ int patch_stats(const image_t *img, double trim, patch_stats_t *st,
         {
             long long acc = 0;
             for (int y = y0; y < y1; ++y) {
-                const unsigned char *row = img->rgb +
-                    ((size_t)y * img->w + x0) * 3u;
                 for (int x = x0; x < x1; ++x) {
-                    int d = abs((int)row[(size_t)x * 3u + c] - median);
+                    int d = abs((int)PIX(x, y, c) - median);
                     ++hist_mad[d];
                 }
             }
@@ -144,10 +228,8 @@ int patch_stats(const image_t *img, double trim, patch_stats_t *st,
             int ymid = (y0 + y1) / 2;
 
             for (int y = y0; y < y1; ++y) {
-                const unsigned char *row = img->rgb +
-                    ((size_t)y * img->w + x0) * 3u;
                 for (int x = x0; x < x1; ++x) {
-                    int v = row[(size_t)x * 3u + c];
+                    int v = PIX(x, y, c);
                     if (fabs((double)(v - median)) <= limit) {
                         robust_sum += v;
                         ++robust_n;
@@ -199,5 +281,7 @@ int patch_stats(const image_t *img, double trim, patch_stats_t *st,
         }
     }
 
+#undef PIX
+    free(work);
     return 0;
 }
