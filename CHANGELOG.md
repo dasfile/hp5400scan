@@ -28,7 +28,8 @@ First public release.
 - GUI: `Area` and `Output` have a splitter grip: drag to resize, double-click
   to fit the content; defaults are 180/420 px and are saved in `hp5400gui.ini`
   (`[layout]`), `Reset` restores them. `X`/`Y`/`Apply`/`Lock size`/preset/
-  `Next patch` and `Browse...`/`Format` are right-anchored.
+  `Next patch` follow the `Area` field as one compact group, and
+  `Browse...`/`Format` follow `Output`; extra space stays on the right.
   Default window is 1280×820, minimum width 1160. `Ctrl+A` works in `Output`
   and Enter there starts a scan. `Save` in the file dialog now selects the name
   **and starts a scan**; only `Scan` asks about overwriting an existing file and

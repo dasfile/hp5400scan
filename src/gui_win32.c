@@ -1132,7 +1132,7 @@ static void create_controls(void)
     g_browse = make_control("BUTTON", "Browse...", BS_PUSHBUTTON,
                             610, 48, 90, 26, IDC_BROWSE);
 
-    g_lbl_format = make_control("STATIC", "Format:", SS_LEFT, 710, 52, 45, 20, 0);
+    g_lbl_format = make_control("STATIC", "Format:", SS_LEFT, 710, 52, 52, 20, 0);
     g_format = make_control("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL,
                             760, 49, 90, 200, IDC_FORMAT);
     SendMessageA(g_format, CB_ADDSTRING, 0, (LPARAM)"PNG");
@@ -1912,12 +1912,12 @@ static void layout_controls(HWND hwnd)
     }
     right = width - margin;
 
-    /* Row 1: X/Y/Apply/Lock/preset/Next patch are right-anchored so that the
-     * Area field can grow with the window. */
+    /* Row 1: the X/Y/Apply/Lock/preset/Next cluster follows the Area field
+     * (left-packed), so the whole row stays one visual group with free space
+     * to the right instead of being pushed to the window edge. */
     cluster_w = 16 + 8 + 54 + 8 + 16 + 8 + 54 + 8 + 52 + 8 + 90 + 8 + 130 +
                 8 + 104;
-    cx = right - cluster_w;
-    area_max = cx - 8 - SPLIT_W - 4 - area_x;
+    area_max = right - cluster_w - 8 - SPLIT_W - 4 - area_x;
     if (area_max < AREA_W_MIN) {
         area_max = AREA_W_MIN;
     }
@@ -1937,6 +1937,7 @@ static void layout_controls(HWND hwnd)
     if (g_area_split) {
         MoveWindow(g_area_split, area_x + area_w + 4, 13, SPLIT_W, 24, TRUE);
     }
+    cx = area_x + area_w + 4 + SPLIT_W + 8;
     if (g_lbl_x) {
         MoveWindow(g_lbl_x, cx, 16, 16, 20, TRUE);
     }
@@ -1969,11 +1970,8 @@ static void layout_controls(HWND hwnd)
         MoveWindow(g_next, cx, 13, 104, 24, TRUE);
     }
 
-    /* Row 2: Browse/Format are right-anchored, Output width is user-adjustable. */
-    fx = right - 90;
-    flx = fx - 8 - 45;
-    bx = flx - 8 - 90;
-    out_max = bx - 8 - SPLIT_W - 4 - out_x;
+    /* Row 2: Browse/Format follow the Output field for the same reason. */
+    out_max = right - (90 + 8 + 52 + 8 + 90) - 8 - SPLIT_W - 4 - out_x;
     if (out_max < OUT_W_MIN) {
         out_max = OUT_W_MIN;
     }
@@ -1990,11 +1988,14 @@ static void layout_controls(HWND hwnd)
     if (g_out_split) {
         MoveWindow(g_out_split, out_x + out_w + 4, 49, SPLIT_W, 24, TRUE);
     }
+    bx = out_x + out_w + 4 + SPLIT_W + 8;
+    flx = bx + 90 + 8;
+    fx = flx + 52 + 8;
     if (g_browse) {
         MoveWindow(g_browse, bx, 48, 90, 26, TRUE);
     }
     if (g_lbl_format) {
-        MoveWindow(g_lbl_format, flx, 52, 45, 20, TRUE);
+        MoveWindow(g_lbl_format, flx, 52, 52, 20, TRUE);
     }
     if (g_format) {
         MoveWindow(g_format, fx, 49, 90, 200, TRUE);
