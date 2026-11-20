@@ -1566,7 +1566,9 @@ static void start_scan(int kind)
         char question[MAX_PATH + 160];
 
         snprintf(question, sizeof(question),
-                 "File already exists:\r\n%s\r\n\r\nOverwrite it?", output);
+                 "File already exists:\r\n%s\r\n\r\n"
+                 "Overwrite it?\r\n\r\n"
+                 "Enter or Space = Yes", output);
         append_log("[OVERWRITE] file exists: ");
         append_log(output);
         append_log("\r\n");

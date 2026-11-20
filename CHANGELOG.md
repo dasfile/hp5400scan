@@ -29,7 +29,10 @@ First public release.
   `Lock size`/preset/`Next patch` and `Browse...`/`Format` are right-anchored.
   Default window is 1280×820, minimum width 1160. `Ctrl+A` works in `Output`
   and Enter there starts a scan. Only `Scan` asks about overwriting an
-  existing file and that prompt defaults to **Yes** (Enter confirms);
+  existing file and that prompt defaults to **Yes** (Enter or Space confirms,
+  `No` cancels) and shows the hint `Enter or Space = Yes`. Note: Esc does not
+  dismiss a `Yes/No` message box (Windows only closes dialogs that have a
+  Cancel button);
   `Browse...` no longer prompts.
 - GUI: `Preview 75 dpi` writes to a temporary file
   (`%TEMP%\hp5400scan-preview.ppm`) and never overwrites the `Output`
