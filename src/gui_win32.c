@@ -47,8 +47,17 @@
 #define IDC_COLOR      1029
 #define IDC_ICCBROWSE  1030
 #define IDC_GAMMA      1031
+#define IDC_AREASPLIT  1032
+#define IDC_OUTSPLIT   1033
 
 #define PREVIEW_RULER  32
+
+#define AREA_W_DEF     180
+#define AREA_W_MIN     120
+#define AREA_W_MAX     420
+#define OUT_W_DEF      420
+#define OUT_W_MIN      180
+#define SPLIT_W        6
 
 #define PAGE_W_MM      216.0
 #define PAGE_H_MM      297.0
@@ -94,6 +103,13 @@ static HWND g_lbl_y;
 static HWND g_apply;
 static HWND g_browse;
 static HWND g_lbl_format;
+static HWND g_area_split;
+static HWND g_out_split;
+static int g_area_w = AREA_W_DEF;
+static int g_out_w = OUT_W_DEF;
+static int g_split_drag;     /* 1 = area splitter, 2 = output splitter */
+static int g_split_x0;
+static int g_split_w0;
 static HWND g_preview;
 static HWND g_log;
 static HWND g_status;
@@ -1036,6 +1052,7 @@ static LRESULT CALLBACK preview_proc(HWND hwnd, UINT msg, WPARAM wparam,
 static void make_default_output(char *buf, int size);
 static void refresh_color_list(void);
 static void load_gui_settings(void);
+static void layout_controls(HWND hwnd);
 
 static void create_controls(void)
 {
@@ -1062,8 +1079,13 @@ static void create_controls(void)
     make_control("STATIC", "Area:", SS_LEFT, 390, 16, 40, 20, 0);
     g_area = make_control("EDIT", "0,0,216,297",
                           ES_AUTOHSCROLL | WS_BORDER,
-                          432, 13, 120, 24, IDC_AREA);
+                          432, 13, g_area_w, 24, IDC_AREA);
     install_edit_subclass(g_area, &g_area_old_proc);
+    g_area_split = CreateWindowExA(0, "HpSplitter", "",
+                                   WS_CHILD | WS_VISIBLE,
+                                   620, 13, SPLIT_W, 24, g_hwnd,
+                                   (HMENU)(INT_PTR)IDC_AREASPLIT,
+                                   GetModuleHandleA(NULL), NULL);
     g_lbl_x = make_control("STATIC", "X:", SS_LEFT, 558, 16, 16, 20, 0);
     g_x = make_control("EDIT", "0.0", ES_AUTOHSCROLL | WS_BORDER,
                        574, 13, 54, 24, IDC_X);
@@ -1100,8 +1122,13 @@ static void create_controls(void)
     make_default_output(out_path, sizeof(out_path));
     g_output = make_control("EDIT", out_path,
                             ES_AUTOHSCROLL | WS_BORDER,
-                            350, 49, 250, 24, IDC_OUTPUT);
+                            350, 49, g_out_w, 24, IDC_OUTPUT);
     install_edit_subclass(g_output, &g_output_old_proc);
+    g_out_split = CreateWindowExA(0, "HpSplitter", "",
+                                  WS_CHILD | WS_VISIBLE,
+                                  776, 49, SPLIT_W, 24, g_hwnd,
+                                  (HMENU)(INT_PTR)IDC_OUTSPLIT,
+                                  GetModuleHandleA(NULL), NULL);
     g_browse = make_control("BUTTON", "Browse...", BS_PUSHBUTTON,
                             610, 48, 90, 26, IDC_BROWSE);
 
@@ -1324,6 +1351,9 @@ static void save_gui_settings(void)
             fprintf(f, "gamma=%.3f\n", gv);
         }
     }
+    fprintf(f, "[layout]\n");
+    fprintf(f, "area_width=%d\n", g_area_w);
+    fprintf(f, "output_width=%d\n", g_out_w);
     fclose(f);
 }
 
@@ -1477,6 +1507,10 @@ static void load_gui_settings(void)
         } else if (strncmp(line, "gamma=", 6) == 0) {
             snprintf(gamma, sizeof(gamma), "%.*s", (int)sizeof(gamma) - 1,
                      line + 6);
+        } else if (strncmp(line, "area_width=", 11) == 0) {
+            g_area_w = atoi(line + 11);
+        } else if (strncmp(line, "output_width=", 13) == 0) {
+            g_out_w = atoi(line + 13);
         }
     }
     fclose(f);
@@ -1497,6 +1531,8 @@ static void load_gui_settings(void)
         }
         select_color_mode(0, NULL);
     }
+
+    layout_controls(g_hwnd);
 }
 
 
@@ -1779,6 +1815,11 @@ static void choose_output(void)
 
     if (GetSaveFileNameA(&ofn)) {
         SetWindowTextA(g_output, file);
+        append_log("[BROWSE] output: ");
+        append_log(file);
+        append_log("\r\n");
+        /* Save = choose the name and start scanning right away. */
+        start_scan(0);
     }
 }
 
@@ -1855,11 +1896,13 @@ static void layout_controls(HWND hwnd)
     int cx;
     int area_x = 432;
     int area_w;
+    int area_max;
     int fx;
     int flx;
     int bx;
     int out_x = 350;
     int out_w;
+    int out_max;
 
     GetClientRect(hwnd, &rc);
     width = rc.right - rc.left;
@@ -1873,17 +1916,27 @@ static void layout_controls(HWND hwnd)
      * Area field can grow with the window. */
     cluster_w = 16 + 8 + 54 + 8 + 16 + 8 + 54 + 8 + 52 + 8 + 90 + 8 + 130 +
                 8 + 104;
-    area_w = right - cluster_w - 8 - area_x;
-    if (area_w < 120) {
-        area_w = 120;
+    cx = right - cluster_w;
+    area_max = cx - 8 - SPLIT_W - 4 - area_x;
+    if (area_max < AREA_W_MIN) {
+        area_max = AREA_W_MIN;
     }
-    if (area_w > 320) {
-        area_w = 320;
+    area_w = g_area_w;
+    if (area_w < AREA_W_MIN) {
+        area_w = AREA_W_MIN;
+    }
+    if (area_w > AREA_W_MAX) {
+        area_w = AREA_W_MAX;
+    }
+    if (area_w > area_max) {
+        area_w = area_max;
     }
     if (g_area) {
         MoveWindow(g_area, area_x, 13, area_w, 24, TRUE);
     }
-    cx = right - cluster_w;
+    if (g_area_split) {
+        MoveWindow(g_area_split, area_x + area_w + 4, 13, SPLIT_W, 24, TRUE);
+    }
     if (g_lbl_x) {
         MoveWindow(g_lbl_x, cx, 16, 16, 20, TRUE);
     }
@@ -1916,16 +1969,26 @@ static void layout_controls(HWND hwnd)
         MoveWindow(g_next, cx, 13, 104, 24, TRUE);
     }
 
-    /* Row 2: Browse/Format are right-anchored, Output stretches. */
+    /* Row 2: Browse/Format are right-anchored, Output width is user-adjustable. */
     fx = right - 90;
     flx = fx - 8 - 45;
     bx = flx - 8 - 90;
-    out_w = bx - 8 - out_x;
-    if (out_w < 200) {
-        out_w = 200;
+    out_max = bx - 8 - SPLIT_W - 4 - out_x;
+    if (out_max < OUT_W_MIN) {
+        out_max = OUT_W_MIN;
+    }
+    out_w = g_out_w;
+    if (out_w < OUT_W_MIN) {
+        out_w = OUT_W_MIN;
+    }
+    if (out_w > out_max) {
+        out_w = out_max;
     }
     if (g_output) {
         MoveWindow(g_output, out_x, 49, out_w, 24, TRUE);
+    }
+    if (g_out_split) {
+        MoveWindow(g_out_split, out_x + out_w + 4, 49, SPLIT_W, 24, TRUE);
     }
     if (g_browse) {
         MoveWindow(g_browse, bx, 48, 90, 26, TRUE);
@@ -1947,6 +2010,137 @@ static void layout_controls(HWND hwnd)
                    width - preview_x - margin,
                    height - top - margin, TRUE);
     }
+}
+
+static int text_fit_width(HWND ctl)
+{
+    char text[ICC_PATH_MAX];
+    HDC dc;
+    HFONT old;
+    SIZE sz;
+    int n;
+
+    get_text(ctl, text, sizeof(text));
+    n = (int)strlen(text);
+    if (n <= 0) {
+        return 0;
+    }
+    dc = GetDC(ctl);
+    if (!dc) {
+        return 0;
+    }
+    old = (HFONT)SelectObject(dc, g_font ? g_font
+                                         : GetStockObject(DEFAULT_GUI_FONT));
+    sz.cx = 0;
+    sz.cy = 0;
+    GetTextExtentPoint32A(dc, text, n, &sz);
+    SelectObject(dc, old);
+    ReleaseDC(ctl, dc);
+    return sz.cx + 12;
+}
+
+static void splitter_autofit(int which)
+{
+    int w;
+
+    if (which == 1) {
+        w = text_fit_width(g_area);
+        if (w < AREA_W_MIN) {
+            w = AREA_W_MIN;
+        }
+        if (w > AREA_W_MAX) {
+            w = AREA_W_MAX;
+        }
+        g_area_w = w;
+    } else {
+        w = text_fit_width(g_output);
+        if (w < OUT_W_MIN) {
+            w = OUT_W_MIN;
+        }
+        g_out_w = w;
+    }
+    layout_controls(g_hwnd);
+}
+
+static void splitter_set_width(int which, int w)
+{
+    if (which == 1) {
+        if (w < AREA_W_MIN) {
+            w = AREA_W_MIN;
+        }
+        if (w > AREA_W_MAX) {
+            w = AREA_W_MAX;
+        }
+        g_area_w = w;
+    } else {
+        if (w < OUT_W_MIN) {
+            w = OUT_W_MIN;
+        }
+        g_out_w = w;
+    }
+    layout_controls(g_hwnd);
+}
+
+/* Thin vertical grip between a text field and the controls to its right:
+ * drag to resize, double-click to fit the field to its content. */
+static LRESULT CALLBACK splitter_proc(HWND hwnd, UINT msg, WPARAM wparam,
+                                      LPARAM lparam)
+{
+    int which = (GetDlgCtrlID(hwnd) == IDC_AREASPLIT) ? 1 : 2;
+
+    switch (msg) {
+    case WM_SETCURSOR:
+        SetCursor(LoadCursorA(NULL, IDC_SIZEWE));
+        return TRUE;
+
+    case WM_LBUTTONDOWN: {
+        POINT pt;
+        GetCursorPos(&pt);
+        g_split_drag = which;
+        g_split_x0 = pt.x;
+        g_split_w0 = (which == 1) ? g_area_w : g_out_w;
+        SetCapture(hwnd);
+        return 0;
+    }
+
+    case WM_MOUSEMOVE:
+        if (g_split_drag == which) {
+            POINT pt;
+            GetCursorPos(&pt);
+            splitter_set_width(which, g_split_w0 + (pt.x - g_split_x0));
+        }
+        return 0;
+
+    case WM_LBUTTONUP:
+        if (g_split_drag == which) {
+            g_split_drag = 0;
+            ReleaseCapture();
+            save_gui_settings();
+        }
+        return 0;
+
+    case WM_LBUTTONDBLCLK:
+        splitter_autofit(which);
+        save_gui_settings();
+        return 0;
+
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(hwnd, &ps);
+        RECT rc;
+        RECT line;
+
+        GetClientRect(hwnd, &rc);
+        FillRect(dc, &rc, GetSysColorBrush(COLOR_BTNFACE));
+        line = rc;
+        line.left = (rc.right - rc.left) / 2;
+        line.right = line.left + 1;
+        FillRect(dc, &line, GetSysColorBrush(COLOR_3DSHADOW));
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    }
+    return DefWindowProcA(hwnd, msg, wparam, lparam);
 }
 
 static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
@@ -2150,6 +2344,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                 SendMessageA(g_sharpen, BM_SETCHECK, BST_UNCHECKED, 0);
                 make_default_output(out_path, sizeof(out_path));
                 SetWindowTextA(g_output, out_path);
+                g_area_w = AREA_W_DEF;
+                g_out_w = OUT_W_DEF;
+                layout_controls(hwnd);
+                save_gui_settings();
                 append_log("[RESET] settings reset\r\n");
                 update_area_status();
                 break;
@@ -2269,6 +2467,17 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmdline, int show)
     wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
     wc.lpszClassName = "Hp5400Gui";
     if (!RegisterClassA(&wc)) {
+        return 1;
+    }
+
+    memset(&pc, 0, sizeof(pc));
+    pc.style = CS_DBLCLKS;
+    pc.lpfnWndProc = splitter_proc;
+    pc.hInstance = instance;
+    pc.hCursor = LoadCursorA(NULL, IDC_SIZEWE);
+    pc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    pc.lpszClassName = "HpSplitter";
+    if (!RegisterClassA(&pc)) {
         return 1;
     }
 

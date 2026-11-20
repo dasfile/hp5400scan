@@ -25,11 +25,14 @@ First public release.
   - profiles A4/Photo/Preview/Custom;
   - Smoke, Preview, Scan, Cancel;
   - live log, timestamped output, Open in GIMP, Open folder.
-- GUI: `Area` and `Output` fields stretch with the window; `X`/`Y`/`Apply`/
-  `Lock size`/preset/`Next patch` and `Browse...`/`Format` are right-anchored.
+- GUI: `Area` and `Output` have a splitter grip: drag to resize, double-click
+  to fit the content; defaults are 180/420 px and are saved in `hp5400gui.ini`
+  (`[layout]`), `Reset` restores them. `X`/`Y`/`Apply`/`Lock size`/preset/
+  `Next patch` and `Browse...`/`Format` are right-anchored.
   Default window is 1280×820, minimum width 1160. `Ctrl+A` works in `Output`
-  and Enter there starts a scan. Only `Scan` asks about overwriting an
-  existing file and that prompt defaults to **Yes** (Enter or Space confirms,
+  and Enter there starts a scan. `Save` in the file dialog now selects the name
+  **and starts a scan**; only `Scan` asks about overwriting an existing file and
+  that prompt defaults to **Yes** (Enter or Space confirms,
   `No` cancels) and shows the hint `Enter or Space = Yes`. Note: Esc does not
   dismiss a `Yes/No` message box (Windows only closes dialogs that have a
   Cancel button);
