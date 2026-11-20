@@ -25,6 +25,11 @@ First public release.
   - profiles A4/Photo/Preview/Custom;
   - Smoke, Preview, Scan, Cancel;
   - live log, timestamped output, Open in GIMP, Open folder.
+- GUI: `Preview 75 dpi` writes to a temporary file
+  (`%TEMP%\hp5400scan-preview.ppm`) and never overwrites the `Output`
+  file; scanning over an existing file asks for confirmation (default `No`)
+  and logs `[OVERWRITE] declined` on refusal. The resolved output path is
+  logged as `[SCAN] output: ...`.
 - GIMP 2.10 Python-Fu plug-in (`Filters → HP5400 → Scan...`).
 - GIMP plug-in: optional input ICC profile — dialog field
   `ICC profile (optional)` or `HP5400SCAN_ICC`; `install_gimp_plugin.ps1 -IccPath`

@@ -99,6 +99,7 @@ static HFONT g_font;
 static char g_exe[MAX_PATH + 32];
 static char g_exe_dir[MAX_PATH];
 static char g_log_path[MAX_PATH + 32];
+static char g_preview_path[MAX_PATH + 32];
 static DWORD g_log_offset;
 static int g_last_kind;
 static int g_startup_checked;
@@ -1258,6 +1259,21 @@ static void force_extension(char *path, int size, const char *ext)
     }
 }
 
+static void make_preview_path(char *buf, size_t size)
+{
+    char tmp[MAX_PATH];
+    DWORD len;
+
+    len = GetTempPathA((DWORD)sizeof(tmp), tmp);
+    if (len == 0 || len >= (DWORD)sizeof(tmp)) {
+        snprintf(buf, size, "%s\\hp5400scan-preview.ppm", g_exe_dir);
+        return;
+    }
+    /* GetTempPathA returns a trailing backslash. A fixed name keeps %TEMP%
+     * clean: the file is deleted before every preview run. */
+    snprintf(buf, size, "%shp5400scan-preview.ppm", tmp);
+}
+
 #ifdef HP5400_HAVE_LCMS2
 #define GUI_ICC_AVAILABLE 1
 #else
@@ -1475,7 +1491,7 @@ static void start_scan(int kind)
 {
     char dpi[32];
     char area[128];
-    char output[MAX_PATH];
+    char output[MAX_PATH + 32];
     char cmd[2048];
     char mode[32];
     const char *modes[] = { "color", "gray", "lineart" };
@@ -1499,7 +1515,18 @@ static void start_scan(int kind)
     }
     snprintf(mode, sizeof(mode), "%s", modes[mode_index]);
 
-    if (kind <= 1 && output[0] != '\0') {
+    if (kind == 1) {
+        /* Preview must never write to the user's output file: a 75 dpi
+         * preview would silently replace a full scan or a patch image. */
+        make_preview_path(g_preview_path, sizeof(g_preview_path));
+        DeleteFileA(g_preview_path);
+        snprintf(output, sizeof(output), "%s", g_preview_path);
+        append_log("[PREVIEW] temporary image: ");
+        append_log(output);
+        append_log("\r\n");
+    }
+
+    if (kind == 0 && output[0] != '\0') {
         static const char *exts[] = { ".png", ".jpg", ".ppm" };
         int fmt = (int)SendMessageA(g_format, CB_GETCURSEL, 0, 0);
         if (fmt < 0 || fmt > 2) {
@@ -1509,11 +1536,34 @@ static void start_scan(int kind)
         SetWindowTextA(g_output, output);
     }
 
-    if (kind <= 1 && output[0] == '\0') {
+    if (kind == 0 && output[0] == '\0') {
         MessageBoxA(g_hwnd, "Choose an output file first.", "hp5400scan",
                     MB_ICONWARNING);
         InterlockedExchange(&g_busy, 0);
         return;
+    }
+
+    if (kind == 0) {
+        append_log("[SCAN] output: ");
+        append_log(output);
+        append_log("\r\n");
+    }
+
+    if (kind == 0 && GetFileAttributesA(output) != INVALID_FILE_ATTRIBUTES) {
+        char question[MAX_PATH + 160];
+
+        snprintf(question, sizeof(question),
+                 "File already exists:\r\n%s\r\n\r\nOverwrite it?", output);
+        append_log("[OVERWRITE] file exists: ");
+        append_log(output);
+        append_log("\r\n");
+        if (MessageBoxA(g_hwnd, question, "hp5400scan",
+                        MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES) {
+            append_log("[OVERWRITE] declined\r\n");
+            set_status("Cancelled");
+            InterlockedExchange(&g_busy, 0);
+            return;
+        }
     }
 
     if (kind == 0) {
@@ -2036,9 +2086,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
         append_log_new();
         set_busy(0);
         if (code == 0 && g_last_kind == 1) {
-            char ppm[MAX_PATH + 32];
-            snprintf(ppm, sizeof(ppm), "%s\\output.ppm", g_exe_dir);
-            (void)preview_load(ppm);
+            if (g_preview_path[0] == '\0' ||
+                preview_load(g_preview_path) != 0) {
+                append_log("[PREVIEW] cannot load preview image\r\n");
+            }
         }
         if (code == 0) {
             if (g_last_kind == 3) {
