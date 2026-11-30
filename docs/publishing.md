@@ -30,13 +30,13 @@ scanner hp-scanjet sane winusb libusb windows twain gimp
 Собрать zip:
 
 ```powershell
-.\tools\package_release.ps1 -Version 0.1.0
+.\tools\package_release.ps1 -Version 0.1.1
 ```
 
 Результат:
 
 ```text
-dist\hp5400scan-v0.1.0-win64.zip
+dist\hp5400scan-v0.1.1-win64.zip
 ```
 
 Скрипт собирает проект в `build-release-pkg\`, складывает файлы в staging-каталог
@@ -57,15 +57,15 @@ dist\hp5400scan-v0.1.0-win64.zip
 запускает `release.yml`, и релиз не должен собираться из сломанного коммита.
 
 ```powershell
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
 Тег `v*` запускает `.github/workflows/release.yml`, который собирает
 Windows-артефакты и прикладывает zip к Release. Текст страницы релиза берётся
 из `docs/release-notes.md` (`body_path` в workflow) — правьте его перед тегом.
 
-Если Actions недоступны — приложить `dist\hp5400scan-v0.1.0-win64.zip`
+Если Actions недоступны — приложить `dist\hp5400scan-v0.1.1-win64.zip`
 к Release вручную.
 
 ## 4. Release notes

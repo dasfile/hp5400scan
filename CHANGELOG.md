@@ -1,12 +1,17 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Changelog
 
-## Unreleased
+## v0.1.1 — 2026-11-30
+
+### Changed
 
 - GUI/CLI: removed 200 dpi. The scanner's vertical stage runs at 300 dpi for
   that request, which stretched the image vertically by 1.5x; scan at 300 dpi
   and downscale in an editor if 200 dpi is needed. CLI now rejects DPI values
   outside 75/150/300/600/1200 (2400 remains experimental).
+
+### Fixed
+
 - PNG and JPEG outputs now carry real resolution metadata: PNG `pHYs` (pixels
   per metre) and JPEG JFIF density. Written in all colour modes, including raw;
   `--no-srgb-tag` suppresses only the sRGB tag. Preview is tagged 75 dpi.

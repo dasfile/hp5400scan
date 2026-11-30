@@ -86,8 +86,8 @@ cmake --build build -j
 Release archive (same file list as CI):
 
 ```powershell
-.\tools\package_release.ps1 -Version 0.1.0
-# dist\hp5400scan-v0.1.0-win64.zip
+.\tools\package_release.ps1 -Version 0.1.1
+# dist\hp5400scan-v0.1.1-win64.zip
 ```
 
 Verified from a fresh clone: a clean checkout is ~1.2 MB, the build scripts

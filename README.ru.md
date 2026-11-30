@@ -71,8 +71,8 @@ cmake --build build -j
 Release zip:
 
 ```powershell
-.\tools\package_release.ps1 -Version 0.1.0
-# dist\hp5400scan-v0.1.0-win64.zip
+.\tools\package_release.ps1 -Version 0.1.1
+# dist\hp5400scan-v0.1.1-win64.zip
 ```
 
 ## Запуск

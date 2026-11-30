@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-# hp5400scan v0.1.0
+# hp5400scan v0.1.1
 
 Use **HP ScanJet 5400C / 5470C / 5490C** scanners on Windows 10/11 x64 without
 the original kernel driver: WinUSB + libusb, protocol ported from SANE
@@ -8,9 +8,22 @@ the original kernel driver: WinUSB + libusb, protocol ported from SANE
 Initiator and specification: Ivan Rodionov.
 Development assistance: AI model deepseek-v4.1-flash-1017.
 
+## What's new in v0.1.1
+
+- **Real DPI metadata in output files.** PNG now gets a `pHYs` chunk (pixels
+  per metre) and JPEG gets JFIF density (`units=1`, `Xdensity`/`Ydensity`), so
+  viewers and editors see the actual scan resolution instead of a default
+  (72/96/144). Written in every colour mode, including `No correction (raw)`;
+  preview images are tagged as 75 dpi.
+- **200 dpi removed from GUI and CLI.** The scanner's vertical stage runs at
+  300 dpi for a 200-dpi request, so the image was stretched vertically by about
+  1.5x. If you need 200 dpi, scan at 300 dpi and downscale in an editor. The
+  CLI now rejects DPI values outside 75/150/300/600/1200 (2400 remains an
+  experimental CLI-only mode).
+
 ## Download and run (5 steps)
 
-1. Download `hp5400scan-v0.1.0-win64.zip` below and unpack it **into a folder
+1. Download `hp5400scan-v0.1.1-win64.zip` below and unpack it **into a folder
    you can write to** (Downloads/Documents), not into `C:\Program Files`.
 2. Connect the scanner (USB + power).
 3. Bind it to WinUSB with [Zadig](https://zadig.akeo.ie/) x64:
@@ -47,6 +60,7 @@ Details: `START-HERE.txt` and `docs/install.md` inside the archive.
 ## Limitations
 
 - flatbed only; no transparency adapter / film scanning;
+- 200 dpi is not supported vertically: use 300 dpi and downscale in an editor;
 - USB 1.1: 600 dpi is slow, 2400 dpi is an experimental CLI-only mode;
 - 64-bit Windows 10/11 only (UCRT); Windows 7 is not supported;
 - metamerism with the CCFL lamp: neutrals and moderate colours are good
