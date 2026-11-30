@@ -63,7 +63,8 @@ static void usage(const char *argv0)
     printf("  --preview  full page at 75 dpi to output.ppm (moves the carriage!)\n");
     printf("  --scan     scan with the given parameters (moves the carriage!)\n");
     printf("  --doctor   check USB/WinUSB driver state; no movement, safe to run\n");
-    printf("  --dpi N    scan resolution, default 300\n");
+    printf("  --dpi N    scan resolution: 75, 150, 300, 600, 1200\n");
+    printf("             (2400 experimental), default 300\n");
     printf("  --mode M   color (default), gray, lineart\n");
     printf("  --area     x,y,w,h, default 0,0,216,297\n");
     printf("  --area-unit mm|cm|in|px, default mm\n");
@@ -459,6 +460,13 @@ int main(int argc, char **argv)
 
     if (o.w_mm <= 0.0 || o.h_mm <= 0.0 || o.x_mm < 0.0 || o.y_mm < 0.0) {
         fprintf(stderr, "invalid scan area\n");
+        return 1;
+    }
+
+    if ((o.scan || o.dry_run) && !scan_dpi_supported(o.dpi)) {
+        fprintf(stderr, "unsupported --dpi %d: use 75, 150, 300, 600, "
+                        "1200 or 2400 (experimental)\n", o.dpi);
+        fprintf(stderr, "for 200 dpi scan at 300 and downscale in an editor\n");
         return 1;
     }
 

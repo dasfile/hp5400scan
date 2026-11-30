@@ -22,8 +22,12 @@ void color_end(void);
 /* Basename of the active profile, or "" when inactive. */
 const char *color_active_profile(void);
 
-/* Add sRGB metadata to a written PNG/JPEG (PPM is left untouched). */
-int color_tag_srgb(const char *path);
+/*
+ * Add resolution metadata to a written PNG/JPEG (PPM is left untouched).
+ * PNG gets pHYs, JPEG gets JFIF density. When tag_srgb is non-zero, sRGB
+ * chunks/ICC are added as well.
+ */
+int color_tag_output(const char *path, int dpi, int tag_srgb);
 
 /* Write the built-in tone curves as a matrix-shaper ICC profile. */
 int color_export_default_icc(const char *path);

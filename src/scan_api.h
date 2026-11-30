@@ -30,6 +30,9 @@ typedef struct {
 
 void scan_options_init(scan_options_t *opts);
 
+/* True for the scanner's native resolution grid. */
+int scan_dpi_supported(int dpi);
+
 int scan_api_preview(const scan_options_t *opts);
 int scan_api_scan(const scan_options_t *opts);
 

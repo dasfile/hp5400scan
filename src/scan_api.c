@@ -54,18 +54,21 @@ static void apply_transform(const scan_options_t *opts)
     }
 }
 
-static void tag_output(const scan_options_t *opts)
+int scan_dpi_supported(int dpi)
+{
+    return dpi == 75 || dpi == 150 || dpi == 300 ||
+           dpi == 600 || dpi == 1200 || dpi == 2400;
+}
+
+static void tag_output(const scan_options_t *opts, int dpi)
 {
     int has_icc = opts->icc && opts->icc[0];
+    int tag_srgb = !opts->no_srgb_tag && (!opts->no_color || has_icc);
 
-    if (opts->no_srgb_tag) {
-        return;
-    }
-    /* Raw device RGB is not sRGB: only tag when curves or ICC produced sRGB. */
-    if (opts->no_color && !has_icc) {
-        return;
-    }
-    (void)color_tag_srgb(opts->output);
+    /* Raw device RGB is not sRGB, but the output still has a real DPI.
+     * color_tag_output() always writes resolution and only adds the sRGB
+     * chunks when tag_srgb is set. */
+    (void)color_tag_output(opts->output, dpi, tag_srgb);
 }
 
 int scan_api_preview(const scan_options_t *opts)
@@ -125,7 +128,7 @@ int scan_api_preview(const scan_options_t *opts)
         return 1;
     }
 
-    tag_output(opts);
+    tag_output(opts, 75); /* PreviewScan() always scans at 75 dpi. */
     color_end();
     LOG_INFO("preview written to %s", opts->output);
     return 0;
@@ -142,6 +145,14 @@ int scan_api_scan(const scan_options_t *opts)
 
     if (!opts || !opts->output) {
         LOG_ERROR("scan requires an output file");
+        return 1;
+    }
+
+    if (!scan_dpi_supported(opts->dpi)) {
+        LOG_ERROR("unsupported dpi %d: use 75, 150, 300, 600, 1200 "
+                  "or 2400 (experimental); scan at 300 and downscale "
+                  "in an editor if you need 200",
+                  opts->dpi);
         return 1;
     }
 
@@ -209,7 +220,7 @@ int scan_api_scan(const scan_options_t *opts)
         }
     }
 
-    tag_output(opts);
+    tag_output(opts, opts->dpi);
     color_end();
     LOG_INFO("scan written to %s", opts->output);
     return 0;
